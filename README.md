@@ -106,9 +106,9 @@ The server runs on a [balenaCloud](https://www.balena.io/cloud) fleet and is rea
 
 Planned work:
 
-- Dockerfile, `docker-compose.yml`, and the first `balena push`
-- Switch from `adapter-auto` to `adapter-node`
-- Build the v1 Panels: Clock, Weather, Calendar, Tasks
+- [ ] Dockerfile, `docker-compose.yml`, and the first `balena push`
+- [x] Switch from `adapter-auto` to `adapter-node`
+- [ ] Build the v1 Panels: Clock, Weather, Calendar, Tasks
 
 Later ideas:
 
