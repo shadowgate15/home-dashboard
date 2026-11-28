@@ -77,7 +77,7 @@ The server runs on a single-node [k3s](https://k3s.io) cluster and is reachable 
 
 - **Host**: an Intel MacBook Pro running k3s with its defaults (Traefik, ServiceLB, local-path). The image is amd64.
 - **Image**: a multi-stage Dockerfile based on the standard `node:<version>-slim` image. On every green push to `main`, CI pushes it to `ghcr.io/shadowgate15/home-dashboard:<commit sha>`.
-- **Manifests**: Kustomize in [`deploy/k8s/`](deploy/k8s/), in the `home-dashboard` namespace. They define one `dashboard` Deployment (one replica, `Recreate`), a Service, a Traefik Ingress on `dashboard.home.arpa`, and a local-path PVC mounted at `/data`. The future SQLite database will live at `/data/dashboard.db`.
+- **Manifests**: Kustomize in [`deploy/k8s/`](deploy/k8s/), in the `home-dashboard` namespace. They define one `dashboard` Deployment (one replica, `Recreate`), a Service, a Traefik Ingress serving `/` on the Host's IP, and a local-path PVC mounted at `/data`. The future SQLite database will live at `/data/dashboard.db`.
 - **Health**: liveness and readiness probes call `/healthz`.
 
 ### Deploy-time variables
@@ -124,12 +124,12 @@ It then renders `deploy/k8s`, pins the image to the commit sha, applies the resu
 ### Network
 
 - The dashboard has no authentication, so the LAN boundary is its security model. Never expose the Ingress publicly.
-- Give the host a DHCP reservation so its IP stays fixed, and add a DNS record on the router pointing `dashboard.home.arpa` at it.
+- Keep the Host's IP fixed at `192.168.1.50`, because the Kiosk opens that IP directly. The AT&T gateway can't serve local DNS names, so there is no hostname.
 - For remote admin, use Tailscale or a VPN. Don't open a public port.
 
 ## iPad kiosk setup
 
-1. Open `http://dashboard.home.arpa` in Safari.
+1. Open `http://192.168.1.50/` in Safari.
 2. Choose **Share → Add to Home Screen**, then launch the app from the home-screen icon so it runs full screen.
 3. **Settings → Display & Brightness → Auto-Lock → Never**.
 4. Turn on **Settings → Accessibility → Guided Access**. Then start it from the dashboard app by triple-clicking the side or Home button.
