@@ -54,3 +54,7 @@ npm run build
 You can preview the production build with `npm run preview`.
 
 > To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+
+## Git hooks
+
+Running `pnpm install` sets up a [husky](https://typicode.github.io/husky/) pre-commit hook. The hook runs [lint-staged](https://github.com/lint-staged/lint-staged), which runs `eslint --fix` and `prettier --write` on staged files. To skip it, use `git commit --no-verify`.
