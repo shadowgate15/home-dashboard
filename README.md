@@ -1,60 +1,121 @@
-# sv
+# Home Dashboard
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A household dashboard on a wall- or counter-mounted iPad. It shows information you can read at a glance (time, weather, the family calendar, and tasks) and handles a few tap interactions, such as checking off a task.
 
-## Creating a project
+The iPad acts as a **Kiosk**. It runs the app as a full-screen home-screen web app, locked with Guided Access. The server runs on a balena-managed device on the home LAN. See [`GLOSSARY.md`](GLOSSARY.md) for project terms and [`docs/adr/`](docs/adr/) for the decisions behind the design.
 
-If you're seeing this, you've probably already done this step. Congrats!
+## Features
 
-```sh
-# create a new project
-npx sv create my-app
-```
+v1 shows one fixed, non-scrolling grid of **Panels**:
 
-To recreate this project with the same configuration:
+| Panel    | Source                                | Interaction     |
+| -------- | ------------------------------------- | --------------- |
+| Clock    | Device time                           | —               |
+| Weather  | [Open-Meteo](https://open-meteo.com/) | —               |
+| Calendar | Read-only ICS feeds, one per person   | —               |
+| Tasks    | Todoist (one project or filter)       | Tap to complete |
 
-```sh
-# recreate this project
-pnpm dlx sv@1.7.1 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" playwright="demo:no" tailwindcss="plugins:typography,forms" devtools="plugins:rolldown,vite,vitest" drizzle="database:sqlite+sqlite:better-sqlite3" ai-tools="ide:claude-code+delivery:plugin+optInSkills:none" --install pnpm home-dashboard
-```
+Always-on behaviour:
 
-## Adding features
+- Dark theme by default, with a scheduled **Night mode** that dims the screen overnight.
+- Each Panel polls on its own interval. If a fetch fails, the Panel keeps its last good data on screen and shows a **Stale** indicator.
+- The page does a full reload every night. This clears Safari's memory growth and picks up new deploys.
 
-Add features to your project with `sv add`:
+## Stack
 
-```sh
-npx sv add
-```
+- [SvelteKit](https://svelte.dev/docs/kit) with Svelte 5 runes, built with `adapter-node`
+- [TanStack Query](https://tanstack.com/query) (`@tanstack/svelte-query`) for fetching and polling Panel data on the client
+- Tailwind CSS 4
+- SQLite via Drizzle. It is scaffolded for later features and not used in v1.
+- Vitest for unit and component tests, Playwright for e2e tests
 
-For example, to add Tailwind CSS:
+## Local development
 
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+Requires the Node version in [`.nvmrc`](.nvmrc) and pnpm.
 
 ```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+pnpm install          # also installs the husky pre-commit hook
+cp .env.example .env  # fill in values
+pnpm dev
 ```
 
-## Building
+To work on the kiosk layout, open the app in a browser with the viewport set to the iPad's landscape size (for example 1180×820). To try it on the real iPad, run `pnpm dev --host` and open your machine's LAN IP.
 
-To create a production version of your app:
+Checks (CI runs the same ones):
 
 ```sh
-npm run build
+pnpm lint
+pnpm check
+pnpm test:unit --run
+pnpm test:e2e
 ```
 
-You can preview the production build with `npm run preview`.
+### Git hooks
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+`pnpm install` sets up a [husky](https://typicode.github.io/husky/) pre-commit hook. It runs [lint-staged](https://github.com/lint-staged/lint-staged), which applies `eslint --fix` and `prettier --write` to staged files. To skip it, use `git commit --no-verify`.
 
-## Git hooks
+## Configuration
 
-Running `pnpm install` sets up a [husky](https://typicode.github.io/husky/) pre-commit hook. The hook runs [lint-staged](https://github.com/lint-staged/lint-staged), which runs `eslint --fix` and `prettier --write` on staged files. To skip it, use `git commit --no-verify`.
+All configuration comes from environment variables, which `src/env.ts` validates. [`.env.example`](.env.example) is the canonical list of variables:
+
+- Local development reads them from `.env`.
+- Production reads them from balenaCloud **device or fleet variables**.
+
+Configuration covers:
+
+- Location, used for weather
+- One ICS URL and colour per calendar
+- The Todoist API token and project or filter
+- The Night mode schedule
+- Polling intervals
+
+Never commit secrets such as the Todoist token or the private ICS URLs.
+
+## Deployment
+
+The server runs on a [balenaCloud](https://www.balena.io/cloud) fleet and is reachable only on the home LAN.
+
+- **Host**: an Intel MacBook Pro running balenaOS. Its device type is _Generic x86_64 (GPT)_, so the image is amd64.
+- **Image**: a multi-stage Dockerfile based on the standard `node:<version>-slim` image, with no `balenalib` base. A `docker-compose.yml` at the repo root defines a `dashboard` service. The compose file is written so the device can run other containers alongside it.
+- **Persistence**: a named volume mounted at `/data`. The future SQLite database will live at `/data/dashboard.db`.
+- **Deploy**: `balena push <fleet>`
+
+> The Dockerfile and compose file are not written yet. See the [roadmap](#roadmap).
+
+### Host hardware notes
+
+- Use wired Ethernet, through a USB or Thunderbolt adapter if needed. balenaOS often has no driver for the Broadcom Wi-Fi in Mac hardware, so Wi-Fi is unreliable or unsupported.
+- The MacBook can run with the lid closed.
+- Keeping it plugged in 24/7 can make the battery swell. Check it periodically, or remove the battery if the model allows it.
+
+### Network
+
+- Leave the balena **public device URL off**. The dashboard has no authentication, so the LAN boundary is its security model.
+- Give the host a DHCP reservation so its IP stays fixed.
+- For remote admin, use Tailscale or a VPN. Don't open a public port.
+
+## iPad kiosk setup
+
+1. Open `http://<host-ip>` in Safari.
+2. Choose **Share → Add to Home Screen**, then launch the app from the home-screen icon so it runs full screen.
+3. **Settings → Display & Brightness → Auto-Lock → Never**.
+4. Turn on **Settings → Accessibility → Guided Access**. Then start it from the dashboard app by triple-clicking the side or Home button.
+5. Mount the iPad in landscape and keep it on power.
+
+## Roadmap
+
+Planned work:
+
+- Dockerfile, `docker-compose.yml`, and the first `balena push`
+- Switch from `adapter-auto` to `adapter-node`
+- Build the v1 Panels: Clock, Weather, Calendar, Tasks
+
+Later ideas:
+
+- Photo slideshow or screensaver
+- Home Assistant controls
+- Transit and commute times
+- Household notes and messages board
+- Multiple views or swipeable pages
+- An admin UI with configuration stored in the database
+- Adding Todoist tasks from the iPad
