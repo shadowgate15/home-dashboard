@@ -1,13 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgs, releaseTagArgs, resolveFleet } from './balena-push.ts';
+import {
+	checkNodeVersion,
+	parseArgs,
+	releaseTagArgs,
+	resolveFleet,
+	shouldWarnBranch
+} from './balena-push.ts';
 
 describe('parseArgs', () => {
 	it('returns no fleet for no arguments', () => {
-		expect(parseArgs([])).toEqual({});
+		expect(parseArgs([])).toEqual({ skipChecks: false });
 	});
 
 	it('takes the fleet from a positional argument', () => {
-		expect(parseArgs(['org/home'])).toEqual({ fleet: 'org/home' });
+		expect(parseArgs(['org/home'])).toEqual({ fleet: 'org/home', skipChecks: false });
+	});
+
+	it('accepts --skip-checks alone', () => {
+		expect(parseArgs(['--skip-checks'])).toEqual({ skipChecks: true });
+	});
+
+	it('accepts --skip-checks before the fleet', () => {
+		expect(parseArgs(['--skip-checks', 'org/home'])).toEqual({
+			fleet: 'org/home',
+			skipChecks: true
+		});
+	});
+
+	it('accepts --skip-checks after the fleet', () => {
+		expect(parseArgs(['org/home', '--skip-checks'])).toEqual({
+			fleet: 'org/home',
+			skipChecks: true
+		});
 	});
 
 	it('rejects unknown flags', () => {
@@ -42,5 +66,36 @@ describe('releaseTagArgs', () => {
 			'branch',
 			'main'
 		]);
+	});
+});
+
+describe('checkNodeVersion', () => {
+	const dockerfile = 'FROM node:26-slim AS build\nRUN x\nFROM node:26-slim\n';
+
+	it('passes when versions match', () => {
+		expect(() => checkNodeVersion('26\n', dockerfile)).not.toThrow();
+	});
+
+	it('tolerates whitespace and a full version in .nvmrc', () => {
+		expect(() => checkNodeVersion('  v26.1.0 \n\n', dockerfile)).not.toThrow();
+	});
+
+	it('throws naming both versions on mismatch', () => {
+		expect(() => checkNodeVersion('24\n', dockerfile)).toThrow(/24.*26|26.*24/);
+	});
+
+	it('fails when any stage differs', () => {
+		const multi = 'FROM node:26-slim AS build\nFROM node:24-slim\n';
+		expect(() => checkNodeVersion('26', multi)).toThrow(/24/);
+	});
+});
+
+describe('shouldWarnBranch', () => {
+	it('does not warn for main', () => {
+		expect(shouldWarnBranch('main')).toBe(false);
+	});
+
+	it('warns for another branch', () => {
+		expect(shouldWarnBranch('ticket/8')).toBe(true);
 	});
 });
