@@ -78,9 +78,7 @@ The server runs on a [balenaCloud](https://www.balena.io/cloud) fleet and is rea
 - **Host**: an Intel MacBook Pro running balenaOS. Its device type is _Generic x86_64 (GPT)_, so the image is amd64.
 - **Image**: a multi-stage Dockerfile based on the standard `node:<version>-slim` image, with no `balenalib` base. A `docker-compose.yml` at the repo root defines a `dashboard` service. The compose file is written so the device can run other containers alongside it.
 - **Persistence**: a named volume mounted at `/data`. The future SQLite database will live at `/data/dashboard.db`.
-- **Deploy**: `balena push <fleet>`
-
-> The Dockerfile and compose file are not written yet. See the [roadmap](#roadmap).
+- **Deploy**: `pnpm balena:push [fleet]` pushes the current commit with `balena push` and tags the release with the short commit sha and the branch. The fleet comes from the argument, or from the `BALENA_FLEET` shell variable when no argument is given. `BALENA_FLEET` is a deploy-time variable, not app config, so it is not in `.env.example`.
 
 ### Host hardware notes
 
@@ -106,7 +104,7 @@ The server runs on a [balenaCloud](https://www.balena.io/cloud) fleet and is rea
 
 Planned work:
 
-- [ ] Dockerfile, `docker-compose.yml`, and the first `balena push`
+- [x] Dockerfile, `docker-compose.yml`, and the first `balena push`
 - [x] Switch from `adapter-auto` to `adapter-node`
 - [ ] Build the v1 Panels: Clock, Weather, Calendar, Tasks
 
