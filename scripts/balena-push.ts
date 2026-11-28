@@ -32,7 +32,13 @@ export function releaseTagArgs(sha: string, branch: string): string[] {
 
 export function checkNodeVersion(nvmrcContents: string, dockerfileContents: string): void {
 	const nvmrcMajor = nvmrcContents.trim().replace(/^v/, '').split('.')[0];
-	for (const match of dockerfileContents.matchAll(/^FROM\s+node:(\d+)[^\s]*-slim\b/gm)) {
+	const matches = [...dockerfileContents.matchAll(/^FROM\s+node:(\d+)[^\s]*-slim\b/gm)];
+	if (matches.length === 0) {
+		throw new Error(
+			'No "FROM node:<version>-slim" line found in the Dockerfile to check against .nvmrc'
+		);
+	}
+	for (const match of matches) {
 		if (match[1] !== nvmrcMajor) {
 			throw new Error(
 				`Node version drift: .nvmrc has ${nvmrcMajor} but the Dockerfile has node:${match[1]}-slim`
@@ -72,8 +78,14 @@ export async function main(): Promise<void> {
 		if (stdout.trim() !== '') throw new Error('Working tree is dirty. Commit or stash changes.');
 	});
 
-	const { stdout: sha } = await execa('git', ['rev-parse', '--short', 'HEAD']);
-	const { stdout: branch } = await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
+	let sha = '';
+	let branch = '';
+	await step('read git commit', async () => {
+		sha = (await execa('git', ['rev-parse', '--short', 'HEAD'])).stdout;
+	});
+	await step('read git branch', async () => {
+		branch = (await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout;
+	});
 	if (shouldWarnBranch(branch)) {
 		console.warn(`Warning: pushing from branch "${branch}", not main.`);
 	}

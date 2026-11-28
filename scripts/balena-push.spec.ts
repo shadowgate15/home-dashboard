@@ -88,6 +88,10 @@ describe('checkNodeVersion', () => {
 		const multi = 'FROM node:26-slim AS build\nFROM node:24-slim\n';
 		expect(() => checkNodeVersion('26', multi)).toThrow(/24/);
 	});
+
+	it('throws when the Dockerfile has no node slim FROM line', () => {
+		expect(() => checkNodeVersion('26', 'FROM alpine:3\nRUN x\n')).toThrow(/FROM node/);
+	});
 });
 
 describe('shouldWarnBranch', () => {
