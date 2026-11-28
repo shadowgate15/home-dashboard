@@ -12,7 +12,7 @@ An earlier version of this ADR assumed the Host ran balenaOS. It never did, so t
 ## Decision
 
 - Build SvelteKit with `adapter-node` into a multi-stage image based on the standard `node:<.nvmrc>-slim` image.
-- CI builds the amd64 image on every green push to `main` and pushes it to private GHCR as `ghcr.io/shadowgate15/home-dashboard:<commit sha>`. Feature branches publish no image.
+- CI builds the amd64 image on every green push to `main` and pushes it to private GHCR as `ghcr.io/shadowgate15/home-dashboard:<commit sha>`, and moves `:latest` to it. Deploys always pin the sha, never `:latest`. Feature branches publish no image.
 - Kustomize manifests live in `deploy/k8s/`, in the `home-dashboard` namespace. There's one Deployment, `dashboard`, with one replica and the `Recreate` strategy, so two pods never write SQLite at once. A ReadWriteOnce local-path PVC is mounted at `/data`. The pod runs as uid 1000 with `fsGroup: 1000`.
 - Deploys run locally, never from GitHub, so cluster credentials stay on the LAN. `pnpm k8s:deploy [sha]` deploys `HEAD`, or an older sha as a rollback. It refuses unless the commit is on `origin/main`, CI succeeded for it, and its image exists in GHCR. It also refuses a dirty working tree when deploying `HEAD`. It pins the image to the sha, applies the manifests with an explicit `KUBE_CONTEXT`, and waits for the rollout.
 - Production config is a `dashboard-env` Secret, and pulling from GHCR uses a `ghcr-pull` Secret. `pnpm k8s:secrets` creates both from a gitignored `.env.production`, and nothing secret is committed. `src/env.ts` validates the config in every environment.

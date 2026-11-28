@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { execa } from 'execa';
+import { requireKubeContext, runCli } from './cli.ts';
 
 const NAMESPACE = 'home-dashboard';
-export const ENV_FILE = '.env.production';
+const ENV_FILE = '.env.production';
 const DEPLOY_VARS = new Set(['GHCR_USER', 'GHCR_TOKEN', 'KUBE_CONTEXT']);
 
 type Secret = {
@@ -44,9 +45,8 @@ function dockerConfigJson(username: string, password: string): string {
 	return JSON.stringify({ auths: { 'ghcr.io': { username, password, auth } } });
 }
 
-export async function main(): Promise<void> {
-	const context = process.env.KUBE_CONTEXT;
-	if (!context) throw new Error('Set KUBE_CONTEXT to the kube context of the Host cluster.');
+async function main(): Promise<void> {
+	const context = requireKubeContext(process.env);
 	const manifests = secretManifests(await readFile(ENV_FILE, 'utf8'));
 	const namespace = { apiVersion: 'v1', kind: 'Namespace', metadata: { name: NAMESPACE } };
 	const list = { apiVersion: 'v1', kind: 'List', items: [namespace, ...manifests] };
@@ -57,9 +57,4 @@ export async function main(): Promise<void> {
 	});
 }
 
-if (import.meta.main) {
-	main().catch((error: unknown) => {
-		console.error(error instanceof Error ? error.message : error);
-		process.exit(1);
-	});
-}
+if (import.meta.main) runCli(main);

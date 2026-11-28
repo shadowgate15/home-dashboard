@@ -1,9 +1,10 @@
 import { execa } from 'execa';
+import { requireKubeContext, runCli } from './cli.ts';
 
-export const IMAGE = 'ghcr.io/shadowgate15/home-dashboard';
-const PACKAGE_VERSIONS = '/user/packages/container/home-dashboard/versions';
+const IMAGE = 'ghcr.io/shadowgate15/home-dashboard';
+const PACKAGE_VERSIONS = '/users/shadowgate15/packages/container/home-dashboard/versions';
 
-export type RunResult = { exitCode: number; stdout: string; stderr: string };
+type RunResult = { exitCode: number; stdout: string; stderr: string };
 export type Run = (cmd: string, args: string[], options?: { input?: string }) => Promise<RunResult>;
 
 export async function deploy(
@@ -11,8 +12,7 @@ export async function deploy(
 	env: Record<string, string | undefined>,
 	run: Run
 ): Promise<void> {
-	const context = env.KUBE_CONTEXT;
-	if (!context) throw new Error('Set KUBE_CONTEXT to the kube context of the Host cluster.');
+	const context = requireKubeContext(env);
 	if (argv.length > 1) throw new Error('Usage: pnpm k8s:deploy [sha]');
 	const [ref] = argv;
 	if (ref === undefined) {
@@ -102,9 +102,4 @@ const execaRun: Run = async (cmd, args, options) => {
 	return { exitCode: exitCode ?? 1, stdout: String(stdout), stderr: String(stderr) };
 };
 
-if (import.meta.main) {
-	deploy(process.argv.slice(2), process.env, execaRun).catch((error: unknown) => {
-		console.error(error instanceof Error ? error.message : error);
-		process.exit(1);
-	});
-}
+if (import.meta.main) runCli(() => deploy(process.argv.slice(2), process.env, execaRun));

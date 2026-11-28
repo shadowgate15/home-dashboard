@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { runCli } from './cli.ts';
 
 export function checkNodeVersion(nvmrcContents: string, dockerfileContents: string): void {
 	const nvmrcMajor = nvmrcContents.trim().replace(/^v/, '').split('.')[0];
@@ -18,14 +19,11 @@ export function checkNodeVersion(nvmrcContents: string, dockerfileContents: stri
 }
 
 if (import.meta.main) {
-	const [nvmrc, dockerfile] = await Promise.all([
-		readFile('.nvmrc', 'utf8'),
-		readFile('Dockerfile', 'utf8')
-	]);
-	try {
+	runCli(async () => {
+		const [nvmrc, dockerfile] = await Promise.all([
+			readFile('.nvmrc', 'utf8'),
+			readFile('Dockerfile', 'utf8')
+		]);
 		checkNodeVersion(nvmrc, dockerfile);
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : error);
-		process.exit(1);
-	}
+	});
 }

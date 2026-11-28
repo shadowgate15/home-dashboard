@@ -25,7 +25,7 @@ const resolvesHead = { 'git rev-parse --verify HEAD^{commit}': { stdout: `${sha}
 const ciRuns = `gh run list --workflow ci.yml --commit ${sha} --branch main --event push --json conclusion`;
 const ciPassed = { [ciRuns]: { stdout: '[{"conclusion":"success"}]' } };
 const imageTags =
-	'gh api --paginate /user/packages/container/home-dashboard/versions --jq .[].metadata.container.tags[]';
+	'gh api --paginate /users/shadowgate15/packages/container/home-dashboard/versions --jq .[].metadata.container.tags[]';
 const imagePublished = { [imageTags]: { stdout: `latest\n${sha}\n` } };
 const rendered = [
 	'kind: Deployment',

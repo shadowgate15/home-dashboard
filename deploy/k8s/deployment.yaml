@@ -18,7 +18,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: dashboard
-          # `pnpm deploy` pins this tag to the deployed commit sha.
+          # `pnpm k8s:deploy` pins this tag to the deployed commit sha.
           image: ghcr.io/shadowgate15/home-dashboard:latest
           ports:
             - name: http
