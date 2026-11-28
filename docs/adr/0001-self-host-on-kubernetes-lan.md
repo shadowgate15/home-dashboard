@@ -17,13 +17,15 @@ An earlier version of this ADR assumed the Host ran balenaOS. It never did, so t
 - Deploys run locally, never from GitHub, so cluster credentials stay on the LAN. `pnpm k8s:deploy [sha]` deploys `HEAD`, or an older sha as a rollback. It refuses unless the commit is on `origin/main`, CI succeeded for it, and its image exists in GHCR. It also refuses a dirty working tree when deploying `HEAD`. It pins the image to the sha, applies the manifests with an explicit `KUBE_CONTEXT`, and waits for the rollout.
 - Production config is a `dashboard-env` Secret, and pulling from GHCR uses a `ghcr-pull` Secret. `pnpm k8s:secrets` creates both from a gitignored `.env.production`, and nothing secret is committed. `src/env.ts` validates the config in every environment.
 - Liveness and readiness probes call `/healthz`, which never touches upstream services.
-- Serve on the LAN only, through a Traefik Ingress on `dashboard.home.arpa`. The router's DNS points that name at the Host's DHCP-reserved IP. Remote admin goes over Tailscale or a VPN.
+- Serve on the LAN only, through a Traefik Ingress with no host rule, at the root of the Host's fixed IP: `http://192.168.1.50/`. The home gateway (an AT&T BGW320) can't serve local DNS names, so there is no hostname. Remote admin goes over Tailscale or a VPN.
 - The Dashboard has no authentication. The network boundary is the security model.
 
 ## Consequences
 
 - No hosting cost, and Household data stays in the home.
 - Exposing the app beyond the LAN would require adding authentication first.
+- The Kiosk's URL is the Host's IP, so the IP must stay fixed. If it changes, the Kiosk has to be re-pointed and its home-screen app re-added.
+- The Dashboard owns `/` on the Host's Traefik. A second web service on the cluster needs its own host or path, and a hostname then needs a local DNS server, since the gateway can't provide one.
 - Every deploy has a few seconds of downtime, because `Recreate` stops the old pod first. The Kiosk's Stale state covers it.
 - local-path keeps `/data` on the Host's disk under `/var/lib/rancher/k3s/storage`, with no backups. Revisit this once SQLite holds data the Household would miss.
 - The image is amd64 and built natively in CI. Native modules such as `better-sqlite3` build without cross-compiling.
