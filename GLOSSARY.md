@@ -1,0 +1,17 @@
+# Glossary
+
+**Dashboard**: The single full-screen view shown on the Kiosk. In v1 it is one fixed grid of Panels that never scrolls.
+
+**Panel**: One self-contained tile on the Dashboard, such as Clock, Weather, Calendar or Tasks. A Panel is made of three pieces: a server endpoint (`/api/<panel>`), a TanStack query, and a Svelte component. Use "Panel" rather than _widget_, _card_ or _tile_.
+
+**Kiosk**: The mounted iPad that runs the Dashboard as a home-screen web app, locked with Guided Access. It has no keyboard and no hover, only touch.
+
+**Host**: The balena-managed device on the home LAN that runs the server. It is currently an Intel MacBook Pro.
+
+**Household**: The shared audience of the Dashboard. There are no user accounts. Data that belongs to one person, such as their calendar, is configured on the server and told apart by colour.
+
+**Stale**: The state of a Panel whose latest fetch failed. The Panel keeps showing its last good data and adds a visible indicator. A Stale Panel never goes blank.
+
+**Night mode**: A dimmed Dashboard theme that turns on during a configured overnight window.
+
+**Nightly reload**: A scheduled full page reload on the Kiosk. It clears Safari's memory growth and picks up new deploys.
