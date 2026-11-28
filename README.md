@@ -140,7 +140,7 @@ It then renders `deploy/k8s`, pins the image to the commit sha, applies the resu
 Planned work:
 
 - [x] Dockerfile and image
-- [ ] Kubernetes manifests and the first `pnpm k8s:deploy`
+- [x] Kubernetes manifests and the first `pnpm k8s:deploy`
 - [x] Switch from `adapter-auto` to `adapter-node`
 - [ ] Build the v1 Panels: Clock, Weather, Calendar, Tasks
 
