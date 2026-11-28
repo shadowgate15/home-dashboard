@@ -2,7 +2,7 @@
 
 A household dashboard on a wall- or counter-mounted iPad. It shows information you can read at a glance (time, weather, the family calendar, and tasks) and handles a few tap interactions, such as checking off a task.
 
-The iPad acts as a **Kiosk**. It runs the app as a full-screen home-screen web app, locked with Guided Access. The server runs on a balena-managed device on the home LAN. See [`GLOSSARY.md`](GLOSSARY.md) for project terms and [`docs/adr/`](docs/adr/) for the decisions behind the design.
+The iPad acts as a **Kiosk**. It runs the app as a full-screen home-screen web app, locked with Guided Access. The server runs on a k3s cluster on the home LAN. See [`GLOSSARY.md`](GLOSSARY.md) for project terms and [`docs/adr/`](docs/adr/) for the decisions behind the design.
 
 ## Features
 
@@ -59,7 +59,7 @@ pnpm test:e2e
 All configuration comes from environment variables, which `src/env.ts` validates. [`.env.example`](.env.example) is the canonical list of variables:
 
 - Local development reads them from `.env`.
-- Production reads them from balenaCloud **device or fleet variables**.
+- Production reads them from the `dashboard-env` Kubernetes Secret, which `pnpm k8s:secrets` creates from `.env.production`.
 
 Configuration covers:
 
@@ -73,29 +73,63 @@ Never commit secrets such as the Todoist token or the private ICS URLs.
 
 ## Deployment
 
-The server runs on a [balenaCloud](https://www.balena.io/cloud) fleet and is reachable only on the home LAN.
+The server runs on a single-node [k3s](https://k3s.io) cluster and is reachable only on the home LAN. [ADR-0001](docs/adr/0001-self-host-on-kubernetes-lan.md) records why.
 
-- **Host**: an Intel MacBook Pro running balenaOS. Its device type is _Generic x86_64 (GPT)_, so the image is amd64.
-- **Image**: a multi-stage Dockerfile based on the standard `node:<version>-slim` image, with no `balenalib` base. A `docker-compose.yml` at the repo root defines a `dashboard` service. The compose file is written so the device can run other containers alongside it.
-- **Persistence**: a named volume mounted at `/data`. The future SQLite database will live at `/data/dashboard.db`.
-- **Deploy**: `pnpm balena:push [fleet]` pushes the current commit with `balena push` and tags the release with the short commit sha and the branch. The fleet comes from the argument, or from the `BALENA_FLEET` shell variable when no argument is given. `BALENA_FLEET` is a deploy-time variable, not app config, so it is not in `.env.example`.
-- **Pre-push checks**: before pushing, the script stops at the first failure of these steps and names it: `balena whoami` succeeds (the CLI is installed and you are logged in), `git status --porcelain` is empty, `.nvmrc` and the Dockerfile's `node:<v>-slim` lines have the same major version, then `pnpm lint`, `pnpm check` and `pnpm test:unit --run` pass. Pushing from a branch other than `main` only prints a warning. Pass `--skip-checks` (before or after the fleet) to skip the three pnpm checks.
+- **Host**: an Intel MacBook Pro running k3s with its defaults (Traefik, ServiceLB, local-path). The image is amd64.
+- **Image**: a multi-stage Dockerfile based on the standard `node:<version>-slim` image. On every green push to `main`, CI pushes it to `ghcr.io/shadowgate15/home-dashboard:<commit sha>`.
+- **Manifests**: Kustomize in [`deploy/k8s/`](deploy/k8s/), in the `home-dashboard` namespace. They define one `dashboard` Deployment (one replica, `Recreate`), a Service, a Traefik Ingress on `dashboard.home.arpa`, and a local-path PVC mounted at `/data`. The future SQLite database will live at `/data/dashboard.db`.
+- **Health**: liveness and readiness probes call `/healthz`.
+
+### Deploy-time variables
+
+These are for deploying, not app config, so they are not in `.env.example` or `src/env.ts`.
+
+- `KUBE_CONTEXT` (shell): the kube context of the Host cluster. Both scripts pass it to every `kubectl` call and stop if it is unset.
+- `GHCR_USER` and `GHCR_TOKEN` (in `.env.production`): a GitHub user and a token with `read:packages`, used to create the image pull secret.
+
+Deploying also needs `kubectl`, and `gh` logged in with the `read:packages` scope (`gh auth refresh -s read:packages`).
+
+### Secrets
+
+Put the production values of every `.env.example` variable, plus `GHCR_USER` and `GHCR_TOKEN`, in a gitignored `.env.production`. Then run:
+
+```sh
+KUBE_CONTEXT=<context> pnpm k8s:secrets
+```
+
+This creates or updates the namespace, the `dashboard-env` Secret (the app variables) and the `ghcr-pull` Secret. Run it again whenever a value changes, then redeploy so the pod picks it up.
+
+### Deploying
+
+```sh
+KUBE_CONTEXT=<context> pnpm k8s:deploy        # deploy HEAD
+KUBE_CONTEXT=<context> pnpm k8s:deploy <sha>  # deploy or roll back to an older commit
+```
+
+The script stops at the first failed check and names it:
+
+1. When deploying `HEAD`, the working tree is clean.
+2. The commit is on `origin/main`.
+3. The `CI` workflow succeeded for that commit on `main`. Lint, type checks, tests and the `.nvmrc`/Dockerfile Node version check all run there.
+4. The image tag exists in GHCR.
+
+It then renders `deploy/k8s`, pins the image to the commit sha, applies the result and waits for the rollout to finish.
 
 ### Host hardware notes
 
-- Use wired Ethernet, through a USB or Thunderbolt adapter if needed. balenaOS often has no driver for the Broadcom Wi-Fi in Mac hardware, so Wi-Fi is unreliable or unsupported.
+- Prefer wired Ethernet, through a USB or Thunderbolt adapter if needed. Linux drivers for the Broadcom Wi-Fi in Mac hardware are often unreliable.
 - The MacBook can run with the lid closed.
 - Keeping it plugged in 24/7 can make the battery swell. Check it periodically, or remove the battery if the model allows it.
 
 ### Network
 
-- Leave the balena **public device URL off**. The dashboard has no authentication, so the LAN boundary is its security model.
-- Give the host a DHCP reservation so its IP stays fixed.
+- The dashboard has no authentication, so the LAN boundary is its security model. Never expose the Ingress publicly.
+- Give the host a DHCP reservation so its IP stays fixed, and add a DNS record on the router pointing `dashboard.home.arpa` at it.
 - For remote admin, use Tailscale or a VPN. Don't open a public port.
 
 ## iPad kiosk setup
 
-1. Open `http://<host-ip>` in Safari.
+1. Open `http://dashboard.home.arpa` in Safari.
 2. Choose **Share → Add to Home Screen**, then launch the app from the home-screen icon so it runs full screen.
 3. **Settings → Display & Brightness → Auto-Lock → Never**.
 4. Turn on **Settings → Accessibility → Guided Access**. Then start it from the dashboard app by triple-clicking the side or Home button.
@@ -105,7 +139,8 @@ The server runs on a [balenaCloud](https://www.balena.io/cloud) fleet and is rea
 
 Planned work:
 
-- [x] Dockerfile, `docker-compose.yml`, and the first `balena push`
+- [x] Dockerfile and image
+- [ ] Kubernetes manifests and the first `pnpm k8s:deploy`
 - [x] Switch from `adapter-auto` to `adapter-node`
 - [ ] Build the v1 Panels: Clock, Weather, Calendar, Tasks
 

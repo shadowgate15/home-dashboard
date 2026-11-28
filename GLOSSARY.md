@@ -6,7 +6,7 @@
 
 **Kiosk**: The mounted iPad that runs the Dashboard as a home-screen web app, locked with Guided Access. It has no keyboard and no hover, only touch.
 
-**Host**: The balena-managed device on the home LAN that runs the server. It is currently an Intel MacBook Pro.
+**Host**: The machine on the home LAN that runs the server, as a single-node k3s cluster. It is currently an Intel MacBook Pro.
 
 **Household**: The shared audience of the Dashboard. There are no user accounts. Data that belongs to one person, such as their calendar, is configured on the server and told apart by colour.
 
