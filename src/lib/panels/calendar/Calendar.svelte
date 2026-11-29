@@ -13,7 +13,16 @@
 
 	const data = $derived(query.data?.configured ? query.data : undefined);
 	// Re-read on every render, so a refetch re-evaluates the days.
-	const days = $derived(data && groupByDay(data.events, new Date(), locale, timeZone));
+	const now = $derived.by(() => (query.dataUpdatedAt, new Date()));
+	// Today drops events that have ended. "Now" is likewise re-evaluated per render; no timer.
+	const days = $derived(
+		data &&
+			groupByDay(data.events, now, locale, timeZone).map((day, i) =>
+				i === 0 ? { ...day, rows: day.rows.filter((r) => new Date(r.event.end) > now) } : day
+			)
+	);
+	const isNow = (e: { start: string; end: string }) =>
+		new Date(e.start) <= now && now < new Date(e.end);
 	const colorOf = (calendarId: string) =>
 		data?.calendars.find((c) => c.id === calendarId)?.color ?? '#808080';
 	const range = (start: string, end: string) =>
@@ -48,8 +57,11 @@
 						{/each}
 						{#each day.rows as { event, continued } (`${event.id}@${day.key}`)}
 							{@const fill = colorOf(event.calendarId)}
+							{@const current = i === 0 && isNow(event)}
 							<li
-								class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
+								class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi] {current
+									? 'ring-4 ring-accent'
+									: ''}"
 								style:background-color={fill}
 								style:color={textOn(fill)}
 							>
@@ -59,6 +71,9 @@
 										: range(event.start, event.end)}
 								</span>
 								<span class="truncate">{event.title}</span>
+								{#if current}
+									<span class="ml-auto shrink-0 font-semibold">Now</span>
+								{/if}
 							</li>
 						{/each}
 					</ul>

@@ -37,20 +37,21 @@ const toColor = (raw: unknown) =>
 function eventsFor(calendar: DAVCalendar, calendarId: string): Promise<CalendarEvent[]> {
 	return cached(`calendar:events:${calendar.url}`, TTL_MS, async () => {
 		const now = Date.now();
+		const window = { start: new Date(now - DAY_MS), end: new Date(now + 4 * DAY_MS) };
 		const objects = await (
 			await client()
 		).fetchCalendarObjects({
 			calendar,
 			timeRange: {
-				start: new Date(now - DAY_MS).toISOString(),
-				end: new Date(now + 4 * DAY_MS).toISOString()
+				start: window.start.toISOString(),
+				end: window.end.toISOString()
 			},
 			// No <expand>: iCloud's expansion strips the VTIMEZONE. tsdav's default filter drops
 			// URLs without ".ics".
 			urlFilter: () => true
 		});
 		return objects.flatMap((o) =>
-			typeof o.data === 'string' ? parseEvents(o.data, calendarId) : []
+			typeof o.data === 'string' ? parseEvents(o.data, calendarId, window, ICLOUD_USERNAME!) : []
 		);
 	});
 }
