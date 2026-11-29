@@ -344,6 +344,26 @@ describe('GET /api/calendar', () => {
 			expect(new Set(body.events.map((e) => e.id)).size).toBe(2);
 		});
 
+		it('still expands a daily event whose first occurrence is ten years back', async () => {
+			const body = await withEvents(
+				object('old-daily', [
+					'UID:old-daily',
+					'SUMMARY:Walk the dog',
+					'DTSTART;TZID=America/New_York:20161129T070000',
+					'DTEND;TZID=America/New_York:20161129T073000',
+					'RRULE:FREQ=DAILY'
+				])
+			);
+
+			expect(body.events.map((e) => e.start)).toEqual([
+				'2026-11-29T12:00:00.000Z',
+				'2026-11-30T12:00:00.000Z',
+				'2026-12-01T12:00:00.000Z',
+				'2026-12-02T12:00:00.000Z',
+				'2026-12-03T12:00:00.000Z'
+			]);
+		});
+
 		it('applies a moved, retitled override by RECURRENCE-ID', async () => {
 			const body = await withEvents(
 				object('practice', practice, [

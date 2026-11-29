@@ -17,7 +17,9 @@ export type Window = { start: Date; end: Date };
 
 // A moved occurrence is yielded at its original RECURRENCE-ID, so iterate a little past the window.
 const MOVE_SLACK_MS = 14 * 24 * 60 * 60 * 1000;
-const MAX_OCCURRENCES = 2000;
+// Only a guard against a runaway iterator: the loop is bounded by time. A daily event from 100k
+// occurrences back is ~270 years old.
+const MAX_OCCURRENCES = 100_000;
 
 /**
  * Parses one calendar object's ICS into timed events overlapping `window`. VTIMEZONEs shipped with
@@ -51,7 +53,11 @@ export function parseEvents(
 
 		const iterator = event.iterator();
 		const limit = window.end.getTime() + MOVE_SLACK_MS;
-		for (let n = 0; n < MAX_OCCURRENCES; n++) {
+		for (let n = 0; ; n++) {
+			if (n === MAX_OCCURRENCES) {
+				console.warn(`calendar: stopped expanding "${uid}" after ${MAX_OCCURRENCES} occurrences`);
+				break;
+			}
 			const next = iterator.next();
 			if (!next || next.toJSDate().getTime() >= limit) break;
 			const details = event.getOccurrenceDetails(next);
