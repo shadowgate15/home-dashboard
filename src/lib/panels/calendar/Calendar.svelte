@@ -50,5 +50,18 @@
 				{/if}
 			</section>
 		{/each}
+		<footer class="shrink-0">
+			<ul class="flex flex-wrap gap-[1cqi]">
+				{#each data?.calendars ?? [] as calendar (calendar.id)}
+					<li
+						class="min-h-11 rounded-full px-[2cqi] py-[0.5cqi] text-[2.2cqi] leading-tight"
+						style:background-color={calendar.color}
+						style:color={textOn(calendar.color)}
+					>
+						{calendar.name}
+					</li>
+				{/each}
+			</ul>
+		</footer>
 	</div>
 {/if}

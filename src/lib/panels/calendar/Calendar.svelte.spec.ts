@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { QueryClient } from '@tanstack/svelte-query';
+import '../../../routes/layout.css';
 import CalendarHarness from './CalendarHarness.svelte';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -164,5 +165,101 @@ describe('Calendar Panel agenda', () => {
 		const light = getComputedStyle(page.getByText('Day thing').element().closest('li')!);
 		expect(light.backgroundColor).toBe('rgb(255, 238, 136)');
 		expect(light.color).toBe('rgb(0, 0, 0)');
+	});
+});
+
+describe('Calendar Panel legend', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		document.documentElement.style.height = '';
+		document.body.style.cssText = '';
+	});
+
+	// Give the Panel's ancestors a fixed size so its h-full resolves, like a Kiosk grid slot.
+	const size = (w: number, h: number) => {
+		document.documentElement.style.height = `${h}px`;
+		document.body.style.cssText = `height:${h}px;width:${w}px;margin:0`;
+		for (
+			let el = document.querySelector('footer')!.parentElement!.parentElement;
+			el && el !== document.body;
+			el = el.parentElement
+		)
+			el.style.height = '100%';
+	};
+	const opts = { locale: 'en-US', timeZone: 'America/Chicago' };
+	const legend = (container: Element) => container.querySelector('footer')!;
+	const chips = (container: Element) => [...legend(container).querySelectorAll('li')];
+
+	it('shows one chip per Calendar in allowlist order, with its name, fill and contrast text', async () => {
+		const { screen } = renderPanel(
+			configured(
+				[info('b', 'Zed', '#0E2A59'), info('a', 'Alpha', '#FFEE88'), info('c', 'Mid', '#00AA00')],
+				[]
+			),
+			opts
+		);
+
+		await expect.element(page.getByText('Zed', { exact: true })).toBeVisible();
+		const list = chips((await screen).container);
+		expect(list.map((c) => c.textContent?.trim())).toEqual(['Zed', 'Alpha', 'Mid']);
+		const dark = getComputedStyle(list[0]);
+		expect(dark.backgroundColor).toBe('rgb(14, 42, 89)');
+		expect(dark.color).toBe('rgb(255, 255, 255)');
+		const light = getComputedStyle(list[1]);
+		expect(light.backgroundColor).toBe('rgb(255, 238, 136)');
+		expect(light.color).toBe('rgb(0, 0, 0)');
+	});
+
+	it('wraps many Calendars onto extra rows without truncating, keeping the days visible', async () => {
+		const names = Array.from({ length: 14 }, (_, i) => `Household calendar number ${i + 1}`);
+		const { screen } = renderPanel(
+			configured(
+				names.map((n, i) => info(String(i), n, '#336699')),
+				[ev('a', 'Dentist', '2026-11-29T16:00:00.000Z', '2026-11-29T17:00:00.000Z', '0')]
+			),
+			opts
+		);
+
+		await expect.element(page.getByText('Dentist')).toBeVisible();
+		const container = (await screen).container;
+		size(400, 700);
+		const list = chips(container);
+		expect(list).toHaveLength(14);
+		const rows = new Set(list.map((c) => c.getBoundingClientRect().top));
+		expect(rows.size).toBeGreaterThan(1);
+		for (const c of list) {
+			expect(c.scrollWidth).toBeLessThanOrEqual(c.clientWidth);
+			expect(getComputedStyle(c).textOverflow).not.toBe('ellipsis');
+		}
+		// Footer takes its natural height: it hugs its chips, and the days stay in view.
+		const footer = legend(container);
+		expect(footer.scrollHeight).toBeLessThanOrEqual(footer.clientHeight);
+		const sections = [...container.querySelectorAll('section')];
+		expect(sections).toHaveLength(3);
+		const bottom = footer.getBoundingClientRect().bottom;
+		expect(bottom).toBeLessThanOrEqual(container.getBoundingClientRect().bottom);
+		for (const s of sections) {
+			expect(s.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				footer.getBoundingClientRect().top + 1
+			);
+			expect(s.getBoundingClientRect().height).toBeGreaterThan(0);
+		}
+	});
+
+	it('splits the space left above the footer 50/25/25', async () => {
+		const { screen } = renderPanel(configured([info('0', 'Family', '#336699')], []), opts);
+
+		await expect.element(page.getByText('Today · Sun 29 Nov')).toBeVisible();
+		const container = (await screen).container;
+		size(400, 700);
+		const [today, tomorrow, third] = [...container.querySelectorAll('section')].map(
+			(s) => s.getBoundingClientRect().height
+		);
+		expect(today / tomorrow).toBeCloseTo(2, 0);
+		expect(tomorrow).toBeCloseTo(third, 0);
 	});
 });
