@@ -92,3 +92,47 @@ test('shows the current temperature and next 4 hours in the Weather region and s
 	}));
 	expect(overflow).toEqual({ x: 0, y: 0 });
 });
+
+test.describe('Seasonal theme', () => {
+	const themeColor = (page: import('@playwright/test').Page) =>
+		page.locator('meta[name="theme-color"]').getAttribute('content');
+
+	test('shows the Christmas theme on Dec 10', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+		await page.goto('/');
+
+		await expect(page.locator('html')).toHaveAttribute('data-season', 'christmas');
+		expect(await themeColor(page)).toBe('#0b2117');
+
+		const overflow = await page.evaluate(() => ({
+			x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+			y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+		}));
+		expect(overflow).toEqual({ x: 0, y: 0 });
+
+		// Panel text against the themed surface composited over the canvas.
+		const ratio = await page.evaluate(() => {
+			const lum = ([r, g, b]: number[]) => {
+				const f = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+				return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+			};
+			const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+			const section = document.querySelector('section[aria-label="Clock"]')!;
+			const [sr, sg, sb, sa = 1] = parse(getComputedStyle(section).backgroundColor);
+			const [cr, cg, cb] = parse(getComputedStyle(document.body).backgroundColor);
+			const bg = [sr, sg, sb].map((v, i) => v * sa + [cr, cg, cb][i] * (1 - sa));
+			const fg = parse(getComputedStyle(section.querySelector('time')!).color);
+			const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+			return (hi + 0.05) / (lo + 0.05);
+		});
+		expect(ratio).toBeGreaterThanOrEqual(7);
+	});
+
+	test('shows the base look on Nov 28', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 10, 28, 12));
+		await page.goto('/');
+
+		await expect(page.locator('html')).not.toHaveAttribute('data-season', /.*/);
+		expect(await themeColor(page)).toBe('#0c0c0c');
+	});
+});

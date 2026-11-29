@@ -1,4 +1,5 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
+import { parseSeasonalOverride } from '#lib/seasons/seasons.ts';
 
 function coordinate(name: string, min: number, max: number) {
 	return (value: string | undefined) => {
@@ -27,5 +28,10 @@ export const variables = defineEnvVars({
 			if (value === 'imperial' || value === 'metric') return value;
 			throw new Error('WEATHER_UNITS must be "imperial" or "metric"');
 		}
+	},
+	SEASONAL_THEME: {
+		description:
+			'Seasonal theme override: "auto" (default, follows the date), "off", or a theme name such as "christmas" to force it.',
+		schema: parseSeasonalOverride
 	}
 });

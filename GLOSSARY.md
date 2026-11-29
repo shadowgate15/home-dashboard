@@ -14,4 +14,6 @@
 
 **Night mode**: A dimmed Dashboard theme that turns on during a configured overnight window.
 
+**Seasonal theme**: A named set of palette, background, ambient effect and decorations that is active during a date window. Christmas is the first. It is chosen from the Kiosk's local date, and the `SEASONAL_THEME` env var can force one or turn themes off.
+
 **Nightly reload**: A scheduled full page reload on the Kiosk. It clears Safari's memory growth and picks up new deploys.
