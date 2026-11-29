@@ -1,0 +1,54 @@
+export type SeasonalTheme = {
+	name: string;
+	/** Inclusive, 'MM-DD'. May wrap the year (e.g. 12-31 to 01-01). */
+	window: { from: string; to: string };
+	/** Semantic token overrides. layout.css applies them under [data-season='<name>']. */
+	palette: Record<string, string>;
+	/** Canvas hex, used for <meta name="theme-color">. */
+	canvas: string;
+	/** Slots for the background and ambient effect tickets. */
+	background?: Record<string, unknown>;
+	effect?: Record<string, unknown>;
+};
+
+export const SEASONAL_THEMES: SeasonalTheme[] = [
+	{
+		name: 'christmas',
+		window: { from: '12-01', to: '12-26' },
+		palette: {
+			'--color-canvas': '#0b2117',
+			'--color-surface': 'rgb(28 46 36 / 0.85)',
+			'--color-accent': '#e8c15a'
+		},
+		canvas: '#0b2117'
+	}
+];
+
+const monthDay = (d: Date) =>
+	`${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function inWindow({ from, to }: SeasonalTheme['window'], md: string) {
+	return from <= to ? md >= from && md <= to : md >= from || md <= to;
+}
+
+/** The active theme for a local date and override ('auto', 'off' or a theme name), or undefined. */
+export function resolveSeasonalTheme(
+	localDate: Date,
+	override: string,
+	themes: SeasonalTheme[] = SEASONAL_THEMES
+): SeasonalTheme | undefined {
+	if (override === 'off') return undefined;
+	if (override !== 'auto') return themes.find((t) => t.name === override);
+	const md = monthDay(localDate);
+	return themes.find((t) => inWindow(t.window, md));
+}
+
+export function parseSeasonalOverride(value: string | undefined): string {
+	if (value === undefined || value === '') return 'auto';
+	if (value === 'auto' || value === 'off' || SEASONAL_THEMES.some((t) => t.name === value)) {
+		return value;
+	}
+	throw new Error(
+		`SEASONAL_THEME must be "auto", "off" or one of: ${SEASONAL_THEMES.map((t) => t.name).join(', ')}`
+	);
+}

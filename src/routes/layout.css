@@ -17,7 +17,7 @@
 
 /* Semantic tokens, mapped to Carbonfox (nightfox.nvim). Night mode redefines these. */
 @theme {
-	/* theme-color in src/routes/+layout.svelte must match --color-canvas. */
+	/* The base canvas. theme-color follows the active Seasonal theme's canvas (src/lib/seasons/seasons.ts) and falls back to this value in src/routes/+layout.svelte. */
 	--color-canvas: #0c0c0c;
 	--color-surface: #252525;
 	--color-text: #f2f4f8;
@@ -26,6 +26,13 @@
 	--color-stale: #be95ff;
 	--color-danger: #ee5396;
 	--font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Seasonal themes redefine the semantic tokens via a root attribute. Keep in sync with src/lib/seasons/seasons.ts. */
+:root[data-season='christmas'] {
+	--color-canvas: #0b2117;
+	--color-surface: rgb(28 46 36 / 0.85);
+	--color-accent: #e8c15a;
 }
 
 /* Safety net under Guided Access: never let the Kiosk scroll. The e2e scroll check still catches overflow. */
