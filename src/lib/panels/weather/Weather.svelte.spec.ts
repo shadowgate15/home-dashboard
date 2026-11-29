@@ -3,15 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { QueryClient } from '@tanstack/svelte-query';
 import WeatherHarness from './WeatherHarness.svelte';
-
-type Body = {
-	current: { temp: number; feelsLike: number; code: number; isDay: boolean };
-	today: { high: number; low: number; precipChance: number };
-	hours: { time: string; temp: number; code: number; isDay: boolean; precipChance: number }[];
-};
+import type { WeatherReport } from './types';
 
 // Local-time hours, so labels don't depend on the machine's timezone.
-const hourAt = (h: number, over: Partial<Body['hours'][number]> = {}) => ({
+const hourAt = (h: number, over: Partial<WeatherReport['hours'][number]> = {}) => ({
 	time: new Date(2026, 10, 28, h).toISOString(),
 	temp: 60 + h,
 	code: 2,
@@ -20,7 +15,7 @@ const hourAt = (h: number, over: Partial<Body['hours'][number]> = {}) => ({
 	...over
 });
 
-const body = (current: Partial<Body['current']> = {}): Body => ({
+const body = (current: Partial<WeatherReport['current']> = {}): WeatherReport => ({
 	current: { temp: 62, feelsLike: 58, code: 2, isDay: true, ...current },
 	today: { high: 69, low: 49, precipChance: 35 },
 	hours: [15, 16, 17, 18].map((h) => hourAt(h))
@@ -42,7 +37,7 @@ function renderPanel(response: Promise<Response>, locale?: string, timeZone?: st
 	return render(WeatherHarness, { client, locale, timeZone });
 }
 
-const ok = (data: Body) => Promise.resolve(Response.json(data));
+const ok = (data: WeatherReport) => Promise.resolve(Response.json(data));
 const text = (value: string) => page.getByText(value, { exact: true });
 
 describe('Weather Panel', () => {

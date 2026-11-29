@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe('GET /api/weather', () => {
-	it('maps the Open-Meteo response to the Weather shape with rounded temperatures', async () => {
+	it('maps the Open-Meteo response to the WeatherReport shape with rounded temperatures', async () => {
 		fetchMock.mockReturnValueOnce(json(fixture()));
 
 		const res = await call();

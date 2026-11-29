@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { WEATHER_LATITUDE, WEATHER_LONGITUDE, WEATHER_UNITS } from '$app/env/private';
 import { cached } from '#lib/server/ttl-cache.ts';
-import type { Weather } from '#lib/panels/weather/types.ts';
+import type { WeatherReport } from '#lib/panels/weather/types.ts';
 import type { RequestHandler } from './$types';
 
 const TTL_MS = 10 * 60 * 1000;
@@ -36,7 +36,7 @@ function assertFinite(values: unknown[]): void {
 	}
 }
 
-function toHours(raw: OpenMeteo, now: number): Weather['hours'] {
+function toHours(raw: OpenMeteo, now: number): WeatherReport['hours'] {
 	const { hourly } = raw;
 	assertFinite(hourly.time);
 	const instants = hourly.time.map((t) => t * 1000);
@@ -57,7 +57,7 @@ function toHours(raw: OpenMeteo, now: number): Weather['hours'] {
 	});
 }
 
-function toWeather(raw: OpenMeteo): Weather {
+function toReport(raw: OpenMeteo): WeatherReport {
 	const { current, daily } = raw;
 	assertFinite([
 		current.temperature_2m,
@@ -85,7 +85,7 @@ function toWeather(raw: OpenMeteo): Weather {
 	};
 }
 
-async function load(): Promise<Weather> {
+async function load(): Promise<WeatherReport> {
 	const url = new URL('https://api.open-meteo.com/v1/forecast');
 	url.searchParams.set('latitude', String(WEATHER_LATITUDE));
 	url.searchParams.set('longitude', String(WEATHER_LONGITUDE));
@@ -103,7 +103,7 @@ async function load(): Promise<Weather> {
 
 	const res = await fetch(url);
 	if (!res.ok) throw new Error(`Open-Meteo responded ${res.status}`);
-	return toWeather((await res.json()) as OpenMeteo);
+	return toReport((await res.json()) as OpenMeteo);
 }
 
 export const GET: RequestHandler = async () => {
