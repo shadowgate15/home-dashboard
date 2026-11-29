@@ -1,6 +1,16 @@
-import type { CalendarEvent } from './types';
+import type { AllDayEvent, CalendarEvent, TimedEvent } from './types';
 
-export type Day = { key: string; heading: string; events: CalendarEvent[] };
+export type Chip = {
+	event: AllDayEvent;
+	/** "Day n/m" for an event covering more than one day. */
+	label?: string;
+};
+export type Row = {
+	event: TimedEvent;
+	/** True on days after the event's start day, where it reads "until <end>". */
+	continued: boolean;
+};
+export type Day = { key: string; heading: string; chips: Chip[]; rows: Row[] };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -14,9 +24,14 @@ function localDate(date: Date, timeZone?: string): string {
 	}).format(date);
 }
 
+const dayNumber = (date: string) => {
+	const [y, m, d] = date.split('-').map(Number);
+	return Date.UTC(y, m - 1, d) / DAY_MS;
+};
+
 /**
- * Today, Tomorrow and the day after, by the Kiosk's local date, each with the timed events that
- * start on it in start order.
+ * Today, Tomorrow and the day after, by the Kiosk's local date. Each has the all-day events
+ * covering it as chips, and the timed events overlapping it in start order.
  */
 export function groupByDay(
 	events: CalendarEvent[],
@@ -46,9 +61,25 @@ export function groupByDay(
 					: offset === 1
 						? `Tomorrow · ${label(at)}`
 						: label(at),
-			events: events
-				.filter((e) => localDate(new Date(e.start), timeZone) === key)
-				.sort((a, b) => a.start.localeCompare(b.start))
+			chips: events.flatMap((e): Chip[] => {
+				if (!e.allDay || e.start > key || e.end <= key) return [];
+				const total = dayNumber(e.end) - dayNumber(e.start);
+				return [
+					total > 1
+						? { event: e, label: `Day ${dayNumber(key) - dayNumber(e.start) + 1}/${total}` }
+						: { event: e }
+				];
+			}),
+			rows: events
+				.flatMap((e): Row[] => {
+					if (e.allDay) return [];
+					const first = localDate(new Date(e.start), timeZone);
+					// The end is exclusive, so an event ending at midnight doesn't reach the next day.
+					const lastInstant = Math.max(Date.parse(e.start), Date.parse(e.end) - 1);
+					const last = localDate(new Date(lastInstant), timeZone);
+					return first <= key && key <= last ? [{ event: e, continued: first < key }] : [];
+				})
+				.sort((a, b) => a.event.start.localeCompare(b.event.start))
 		};
 	});
 }

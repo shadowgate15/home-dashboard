@@ -10,6 +10,9 @@ const isDeclinedBy = (item: ICAL.Event, ownerEmail: string) =>
 				.toLowerCase() === ownerEmail.toLowerCase()
 	);
 
+const dayOffset = (at: Date, days: number) =>
+	new Date(at.getTime() + days * 86400000).toISOString().slice(0, 10);
+
 export type Window = { start: Date; end: Date };
 
 // A moved occurrence is yielded at its original RECURRENCE-ID, so iterate a little past the window.
@@ -20,9 +23,9 @@ const MAX_OCCURRENCES = 2000;
  * Parses one calendar object's ICS into timed events overlapping `window`. VTIMEZONEs shipped with
  * the object are registered so TZID times resolve to the right instants whatever the server's own
  * zone. Occurrences the account owner (`ownerEmail`) declined are dropped; tentative ones stay. RRULE masters are expanded here (iCloud's `<expand>` strips the VTIMEZONE, ADR-0006), with
- * EXDATEs honoured and overrides applied by RECURRENCE-ID. All-day events are not handled yet.
+ * EXDATEs honoured and overrides applied by RECURRENCE-ID. All-day events keep date-only start and exclusive end.
  */
-export function parseTimedEvents(
+export function parseEvents(
 	ics: string,
 	calendarId: string,
 	window: Window,
@@ -44,7 +47,6 @@ export function parseTimedEvents(
 		const master = vevents.find((v) => !v.hasProperty('recurrence-id'));
 		if (!master) continue;
 		const event = new ICAL.Event(master);
-		if (event.startDate.isDate) continue;
 		for (const v of vevents) if (v !== master) event.relateException(new ICAL.Event(v));
 
 		const iterator = event.iterator();
@@ -54,6 +56,22 @@ export function parseTimedEvents(
 			if (!next || next.toJSDate().getTime() >= limit) break;
 			const details = event.getOccurrenceDetails(next);
 			if (isDeclinedBy(details.item, ownerEmail)) continue;
+			if (details.startDate.isDate) {
+				// Date-only values: compare by date with a day of slack either way; the Panel is exact.
+				const startDate = details.startDate.toString();
+				const endDate = details.endDate.toString();
+				if (endDate <= dayOffset(window.start, -1) || startDate >= dayOffset(window.end, 1))
+					continue;
+				events.push({
+					id: `${calendarId}:${uid}:${details.recurrenceId.toString()}`,
+					calendarId,
+					title: details.item.summary || '(No title)',
+					allDay: true,
+					start: startDate,
+					end: endDate
+				});
+				continue;
+			}
 			const start = details.startDate.toJSDate();
 			const end = details.endDate.toJSDate();
 			if (end <= window.start || start >= window.end) continue;

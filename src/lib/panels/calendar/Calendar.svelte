@@ -29,7 +29,7 @@
 	const days = $derived(
 		data &&
 			groupByDay(data.events, now, locale, timeZone).map((day, i) =>
-				i === 0 ? { ...day, events: day.events.filter((e) => new Date(e.end) > now) } : day
+				i === 0 ? { ...day, rows: day.rows.filter((r) => new Date(r.event.end) > now) } : day
 			)
 	);
 	const isNow = (e: { start: string; end: string }) =>
@@ -65,17 +65,28 @@
 					<h2 class="shrink-0 pb-[0.5cqi] text-[2.6cqi] leading-tight font-medium text-muted">
 						{day.heading}
 					</h2>
-					{#if day.events.length === 0}
+					{#if day.chips.length === 0 && day.rows.length === 0}
 						<p class="text-[2.4cqi] text-muted">Nothing scheduled</p>
 					{:else}
 						<div class="relative min-h-0 flex-1">
 							<div
 								data-scroll
 								class="h-full overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
-								use:moreBelow={{ items: day.events, onChange: (n) => (hidden[i] = n) }}
+								use:moreBelow={{ items: day, onChange: (n) => (hidden[i] = n) }}
 							>
 								<ul class="flex flex-col gap-[0.8cqi]">
-									{#each day.events as event (event.id)}
+									{#each day.chips as { event, label } (event.id)}
+										{@const fill = colorOf(event.calendarId)}
+										<li
+											class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
+											style:background-color={fill}
+											style:color={textOn(fill)}
+										>
+											<span class="truncate">{event.title}</span>
+											{#if label}<span class="shrink-0 tabular-nums">{label}</span>{/if}
+										</li>
+									{/each}
+									{#each day.rows as { event, continued } (`${event.id}@${day.key}`)}
 										{@const fill = colorOf(event.calendarId)}
 										{@const current = i === 0 && isNow(event)}
 										<li
@@ -85,7 +96,11 @@
 											style:background-color={fill}
 											style:color={textOn(fill)}
 										>
-											<span class="shrink-0 tabular-nums">{range(event.start, event.end)}</span>
+											<span class="shrink-0 tabular-nums">
+												{continued
+													? `until ${timeFormat.format(new Date(event.end))}`
+													: range(event.start, event.end)}
+											</span>
 											<span class="truncate">{event.title}</span>
 											{#if current}
 												<span class="ml-auto shrink-0 font-semibold">Now</span>

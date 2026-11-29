@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import { createDAVClient, type DAVCalendar } from 'tsdav';
 import { ICLOUD_APP_PASSWORD, ICLOUD_USERNAME } from '$app/env/private';
 import { CALENDAR_ALLOWLIST } from '#lib/server/calendar/allowlist.ts';
-import { parseTimedEvents } from '#lib/server/calendar/parse.ts';
+import { parseEvents } from '#lib/server/calendar/parse.ts';
 import { cached, cachedWithLastGood } from '#lib/server/ttl-cache.ts';
 import type { CalendarEvent, CalendarInfo, CalendarResponse } from '#lib/panels/calendar/types.ts';
 import type { RequestHandler } from './$types';
@@ -64,7 +64,7 @@ async function loadCalendar(entry: { name: string; color?: string }, id: string)
 	return {
 		color: entry.color ?? toColor(calendar.calendarColor),
 		events: objects.flatMap((o) =>
-			typeof o.data === 'string' ? parseTimedEvents(o.data, id, window, ICLOUD_USERNAME!) : []
+			typeof o.data === 'string' ? parseEvents(o.data, id, window, ICLOUD_USERNAME!) : []
 		)
 	};
 }
