@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Droplets from '@lucide/svelte/icons/droplets';
+	import StaleIndicator from '../StaleIndicator.svelte';
 	import { describeCondition } from './conditions';
 	import { createWeatherQuery } from './query';
 
@@ -11,10 +12,18 @@
 	const hourFormat = $derived(new Intl.DateTimeFormat(locale, { hour: 'numeric' }));
 
 	const data = $derived(query.data);
+	const isStale = $derived(query.isError && !!data);
 	const condition = $derived(data && describeCondition(data.current.code, data.current.isDay));
 </script>
 
-<div class="flex h-full flex-col px-[4cqi] pt-[4cqi] pb-[3cqi] text-center">
+<div
+	class="relative flex h-full flex-col px-[4cqi] pb-[3cqi] text-center {isStale
+		? 'pt-[10cqi]'
+		: 'pt-[4cqi]'}"
+>
+	{#if query.isError}
+		<StaleIndicator dataUpdatedAt={data ? query.dataUpdatedAt : undefined} />
+	{/if}
 	{#if data && condition}
 		{@const Icon = condition.icon}
 		<div class="flex items-center justify-center gap-[3cqi]">
