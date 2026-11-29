@@ -544,10 +544,24 @@ describe('GET /api/calendar', () => {
 			vi.advanceTimersByTime(TTL + 1000);
 			fetchCalendars.mockRejectedValueOnce(new Error('down'));
 			expect((await callJson()).calendars[0].stale).toBe(true);
+			vi.advanceTimersByTime(TTL);
 
 			const body = await callJson();
 
 			expect(body.calendars.every((c) => !c.stale)).toBe(true);
+		});
+
+		it('does not call iCloud again within the TTL after a failure, and logs it once', async () => {
+			await load([{ name: 'Family' }]);
+			fetchCalendars.mockRejectedValue(new Error('down'));
+
+			await call();
+			await call();
+			vi.advanceTimersByTime(TTL - 1000);
+			await call();
+
+			expect(createDAVClient.mock.calls.length + fetchCalendars.mock.calls.length).toBe(2);
+			expect(console.error).toHaveBeenCalledTimes(1);
 		});
 
 		it('returns 502 only when no allowlisted Calendar has any data', async () => {

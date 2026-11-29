@@ -75,7 +75,6 @@ async function loadCalendar(
 				: `calendar: ${matches.length} event calendars named "${entry.name}": ${matches
 						.map((c) => c.url)
 						.join(', ')}`;
-		console.error(reason);
 		throw new Error(reason);
 	}
 	const [calendar] = matches;
@@ -124,8 +123,8 @@ async function loadCalendars(account: IcloudAccount): Promise<{
 				...(result.stale && { asOf: new Date(result.asOf).toISOString() })
 			});
 			events.push(...result.value.events);
-		} catch (err) {
-			console.error(`calendar: "${entry.name}" has never loaded`, err);
+		} catch {
+			// Never loaded; cachedWithLastGood has logged why.
 			calendars.push({ id, name: entry.name, color: entry.color ?? FALLBACK_COLOR, stale: true });
 		}
 	}

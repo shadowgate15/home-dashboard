@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cached } from './ttl-cache';
+import { cached, cachedWithLastGood } from './ttl-cache';
 
 const TTL = 10 * 60 * 1000;
 let n = 0;
@@ -57,5 +57,58 @@ describe('cached', () => {
 
 		expect(await cached(a, TTL, () => Promise.resolve('A'))).toBe('A');
 		expect(await cached(b, TTL, () => Promise.resolve('B'))).toBe('B');
+	});
+});
+
+describe('cachedWithLastGood', () => {
+	beforeEach(() => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('after a failed refresh, serves the last good value as stale without retrying until the TTL passes', async () => {
+		const key = freshKey();
+		const loader = vi
+			.fn()
+			.mockResolvedValueOnce('old')
+			.mockRejectedValueOnce(new Error('down'))
+			.mockResolvedValueOnce('new');
+
+		await cachedWithLastGood(key, TTL, loader);
+		vi.advanceTimersByTime(TTL);
+		expect(await cachedWithLastGood(key, TTL, loader)).toMatchObject({ value: 'old', stale: true });
+		vi.advanceTimersByTime(TTL - 1);
+		expect(await cachedWithLastGood(key, TTL, loader)).toMatchObject({ value: 'old', stale: true });
+		expect(loader).toHaveBeenCalledTimes(2);
+
+		vi.advanceTimersByTime(1);
+		expect(await cachedWithLastGood(key, TTL, loader)).toMatchObject({
+			value: 'new',
+			stale: false
+		});
+		expect(loader).toHaveBeenCalledTimes(3);
+	});
+
+	it('with no good value, rethrows the failure without retrying until the TTL passes', async () => {
+		const key = freshKey();
+		const loader = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce('ok');
+
+		await expect(cachedWithLastGood(key, TTL, loader)).rejects.toThrow('down');
+		await expect(cachedWithLastGood(key, TTL, loader)).rejects.toThrow('down');
+		expect(loader).toHaveBeenCalledTimes(1);
+
+		vi.advanceTimersByTime(TTL);
+		expect(await cachedWithLastGood(key, TTL, loader)).toMatchObject({ value: 'ok', stale: false });
+	});
+
+	it('logs each failure once, not on every request it is served from', async () => {
+		const key = freshKey();
+		const loader = vi.fn().mockRejectedValue(new Error('down'));
+
+		await expect(cachedWithLastGood(key, TTL, loader)).rejects.toThrow();
+		await expect(cachedWithLastGood(key, TTL, loader)).rejects.toThrow();
+		expect(console.error).toHaveBeenCalledTimes(1);
 	});
 });
