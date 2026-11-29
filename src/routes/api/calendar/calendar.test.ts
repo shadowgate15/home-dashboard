@@ -210,4 +210,91 @@ describe('GET /api/calendar', () => {
 		expect(fetchCalendars).toHaveBeenCalledTimes(2);
 		expect(fetchCalendarObjects).toHaveBeenCalledTimes(2);
 	});
+
+	describe('Stale', () => {
+		const setup = async () => {
+			await load([{ name: 'Family' }, { name: 'Work' }]);
+			fetchCalendars.mockResolvedValue([cal('Family'), cal('Work')]);
+			fetchCalendarObjects.mockImplementation(({ calendar }) =>
+				Promise.resolve(
+					calendar.displayName === 'Family'
+						? [ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')]
+						: [ics('w1', 'Standup', '20261130T160000Z', '20261130T163000Z')]
+				)
+			);
+		};
+
+		it("serves a failed Calendar's last good events as stale with asOf while others stay fresh", async () => {
+			await setup();
+			await call();
+			vi.advanceTimersByTime(TTL + 1000);
+			fetchCalendarObjects.mockImplementation(({ calendar }) =>
+				calendar.displayName === 'Family'
+					? Promise.reject(new Error('boom'))
+					: Promise.resolve([ics('w2', 'Retro', '20261130T170000Z', '20261130T173000Z')])
+			);
+
+			const body = await callJson();
+
+			expect(body.calendars[0]).toMatchObject({
+				name: 'Family',
+				stale: true,
+				asOf: '2026-11-29T15:00:00.000Z'
+			});
+			expect(body.calendars[1].stale).toBe(false);
+			expect(body.calendars[1].asOf).toBeUndefined();
+			expect(body.events.map((e) => e.title).sort()).toEqual(['Dentist', 'Retro']);
+		});
+
+		it('serves last good events when the Calendar list itself fails', async () => {
+			await setup();
+			await call();
+			vi.advanceTimersByTime(TTL + 1000);
+			fetchCalendars.mockRejectedValue(new Error('down'));
+
+			const res = await call();
+			const body = (await res.json()) as Configured;
+
+			expect(res.status).toBe(200);
+			expect(body.calendars.every((c) => c.stale)).toBe(true);
+			expect(body.events).toHaveLength(2);
+		});
+
+		it('returns a never-loaded Calendar as stale with no events', async () => {
+			await load([{ name: 'Gone' }, { name: 'Family' }]);
+			fetchCalendars.mockResolvedValue([cal('Family')]);
+			fetchCalendarObjects.mockResolvedValue([
+				ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')
+			]);
+
+			const body = await callJson();
+
+			expect(body.calendars[0]).toMatchObject({ name: 'Gone', stale: true });
+			expect(body.calendars[0].asOf).toBeUndefined();
+			expect(body.calendars[1].stale).toBe(false);
+			expect(body.events).toHaveLength(1);
+		});
+
+		it('recovers: a Calendar that succeeds again is no longer stale', async () => {
+			await setup();
+			await call();
+			vi.advanceTimersByTime(TTL + 1000);
+			fetchCalendars.mockRejectedValueOnce(new Error('down'));
+			expect((await callJson()).calendars[0].stale).toBe(true);
+
+			const body = await callJson();
+
+			expect(body.calendars.every((c) => !c.stale)).toBe(true);
+		});
+
+		it('returns 502 only when no allowlisted Calendar has any data', async () => {
+			await load([{ name: 'Family' }, { name: 'Work' }]);
+			fetchCalendars.mockRejectedValue(new Error('down'));
+
+			const res = await call();
+
+			expect(res.status).toBe(502);
+			expect(await res.json()).toEqual({ error: 'Calendar is unavailable' });
+		});
+	});
 });

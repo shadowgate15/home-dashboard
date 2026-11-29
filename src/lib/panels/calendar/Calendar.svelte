@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StaleIndicator, { STALE_TOP_PADDING } from '../StaleIndicator.svelte';
 	import { textOn } from './contrast';
 	import { groupByDay } from './days';
 	import { createCalendarQuery } from './query';
@@ -16,39 +17,54 @@
 	const days = $derived(data && groupByDay(data.events, new Date(), locale, timeZone));
 	const colorOf = (calendarId: string) =>
 		data?.calendars.find((c) => c.id === calendarId)?.color ?? '#808080';
+	// Stale: the query errored (with or without earlier data), or any Calendar is stale.
+	const isStale = $derived(query.isError || (data?.calendars.some((c) => c.stale) ?? false));
+	// The oldest time we know of among what is stale; undefined means show the icon alone.
+	const staleSince = $derived.by(() => {
+		const times = (data?.calendars ?? []).flatMap((c) =>
+			c.stale && c.asOf ? [Date.parse(c.asOf)] : []
+		);
+		if (query.isError && data) times.push(query.dataUpdatedAt);
+		return times.length ? Math.min(...times) : undefined;
+	});
 	const range = (start: string, end: string) =>
 		`${timeFormat.format(new Date(start))}–${timeFormat.format(new Date(end))}`;
 </script>
 
-{#if query.data?.configured === false}
-	<div class="flex h-full items-center justify-center p-[4cqi]">
-		<p class="text-[3.5cqi] text-muted">Calendar not set up</p>
-	</div>
-{:else if days}
-	<div class="flex h-full flex-col gap-[1.5cqi] p-[2cqi]">
-		{#each days as day, i (day.key)}
-			<section class="flex min-h-0 flex-col overflow-hidden {i === 0 ? 'flex-[2]' : 'flex-1'}">
-				<h2 class="shrink-0 pb-[0.5cqi] text-[2.6cqi] leading-tight font-medium text-muted">
-					{day.heading}
-				</h2>
-				{#if day.events.length === 0}
-					<p class="text-[2.4cqi] text-muted">Nothing scheduled</p>
-				{:else}
-					<ul class="flex flex-col gap-[0.8cqi]">
-						{#each day.events as event (event.id)}
-							{@const fill = colorOf(event.calendarId)}
-							<li
-								class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
-								style:background-color={fill}
-								style:color={textOn(fill)}
-							>
-								<span class="shrink-0 tabular-nums">{range(event.start, event.end)}</span>
-								<span class="truncate">{event.title}</span>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</section>
-		{/each}
-	</div>
-{/if}
+<div class="relative h-full {isStale && query.data?.configured !== false ? STALE_TOP_PADDING : ''}">
+	{#if isStale && query.data?.configured !== false}
+		<StaleIndicator dataUpdatedAt={staleSince} {locale} {timeZone} />
+	{/if}
+	{#if query.data?.configured === false}
+		<div class="flex h-full items-center justify-center p-[4cqi]">
+			<p class="text-[3.5cqi] text-muted">Calendar not set up</p>
+		</div>
+	{:else if days}
+		<div class="flex h-full flex-col gap-[1.5cqi] p-[2cqi]">
+			{#each days as day, i (day.key)}
+				<section class="flex min-h-0 flex-col overflow-hidden {i === 0 ? 'flex-[2]' : 'flex-1'}">
+					<h2 class="shrink-0 pb-[0.5cqi] text-[2.6cqi] leading-tight font-medium text-muted">
+						{day.heading}
+					</h2>
+					{#if day.events.length === 0}
+						<p class="text-[2.4cqi] text-muted">Nothing scheduled</p>
+					{:else}
+						<ul class="flex flex-col gap-[0.8cqi]">
+							{#each day.events as event (event.id)}
+								{@const fill = colorOf(event.calendarId)}
+								<li
+									class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
+									style:background-color={fill}
+									style:color={textOn(fill)}
+								>
+									<span class="shrink-0 tabular-nums">{range(event.start, event.end)}</span>
+									<span class="truncate">{event.title}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
+			{/each}
+		</div>
+	{/if}
+</div>
