@@ -6,4 +6,10 @@ export type AllowlistEntry = {
 };
 
 /** The Calendars shown on the Calendar Panel, in display order. */
-export const CALENDAR_ALLOWLIST: AllowlistEntry[] = [{ name: 'Home' }];
+export const CALENDAR_ALLOWLIST: AllowlistEntry[] = [
+	{ name: 'Cool Couples' },
+	{ name: 'Taylor' },
+	{ name: "Taylor & Kristin's Plans" },
+	{ name: 'T+K' },
+	{ name: 'US Holidays' }
+];
