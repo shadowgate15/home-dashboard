@@ -31,18 +31,33 @@
 				<h2 class="shrink-0 pb-[0.5cqi] text-[2.6cqi] leading-tight font-medium text-muted">
 					{day.heading}
 				</h2>
-				{#if day.events.length === 0}
+				{#if day.chips.length === 0 && day.rows.length === 0}
 					<p class="text-[2.4cqi] text-muted">Nothing scheduled</p>
 				{:else}
 					<ul class="flex flex-col gap-[0.8cqi]">
-						{#each day.events as event (event.id)}
+						{#each day.chips as { event, label } (event.id)}
 							{@const fill = colorOf(event.calendarId)}
 							<li
 								class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
 								style:background-color={fill}
 								style:color={textOn(fill)}
 							>
-								<span class="shrink-0 tabular-nums">{range(event.start, event.end)}</span>
+								<span class="truncate">{event.title}</span>
+								{#if label}<span class="shrink-0 tabular-nums">{label}</span>{/if}
+							</li>
+						{/each}
+						{#each day.rows as { event, continued } (`${event.id}@${day.key}`)}
+							{@const fill = colorOf(event.calendarId)}
+							<li
+								class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
+								style:background-color={fill}
+								style:color={textOn(fill)}
+							>
+								<span class="shrink-0 tabular-nums">
+									{continued
+										? `until ${timeFormat.format(new Date(event.end))}`
+										: range(event.start, event.end)}
+								</span>
 								<span class="truncate">{event.title}</span>
 							</li>
 						{/each}

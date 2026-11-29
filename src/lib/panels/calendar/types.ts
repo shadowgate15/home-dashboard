@@ -9,16 +9,28 @@ export type CalendarInfo = {
 	asOf?: string;
 };
 
-export type CalendarEvent = {
+type EventBase = {
 	/** Unique per occurrence. */
 	id: string;
 	calendarId: string;
 	title: string;
+};
+
+export type TimedEvent = EventBase & {
 	allDay: false;
 	/** ISO instants. */
 	start: string;
 	end: string;
 };
+
+export type AllDayEvent = EventBase & {
+	allDay: true;
+	/** `YYYY-MM-DD` dates; `end` is exclusive. */
+	start: string;
+	end: string;
+};
+
+export type CalendarEvent = TimedEvent | AllDayEvent;
 
 export type CalendarResponse =
 	{ configured: false } | { configured: true; calendars: CalendarInfo[]; events: CalendarEvent[] };

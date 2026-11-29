@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import { createDAVClient, type DAVCalendar } from 'tsdav';
 import { ICLOUD_APP_PASSWORD, ICLOUD_USERNAME } from '$app/env/private';
 import { CALENDAR_ALLOWLIST } from '#lib/server/calendar/allowlist.ts';
-import { parseTimedEvents } from '#lib/server/calendar/parse.ts';
+import { parseEvents } from '#lib/server/calendar/parse.ts';
 import { cached } from '#lib/server/ttl-cache.ts';
 import type { CalendarEvent, CalendarInfo, CalendarResponse } from '#lib/panels/calendar/types.ts';
 import type { RequestHandler } from './$types';
@@ -50,7 +50,7 @@ function eventsFor(calendar: DAVCalendar, calendarId: string): Promise<CalendarE
 			urlFilter: () => true
 		});
 		return objects.flatMap((o) =>
-			typeof o.data === 'string' ? parseTimedEvents(o.data, calendarId) : []
+			typeof o.data === 'string' ? parseEvents(o.data, calendarId) : []
 		);
 	});
 }

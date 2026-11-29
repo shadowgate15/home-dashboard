@@ -67,6 +67,24 @@ function ics(uid: string, summary: string, dtstart: string, dtend: string): Fake
 	};
 }
 
+function allDayIcs(uid: string, summary: string, start: string, end?: string): FakeObject {
+	return {
+		url: `https://caldav.example/obj/${uid}.ics`,
+		data: [
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'PRODID:-//test//EN',
+			'BEGIN:VEVENT',
+			`UID:${uid}`,
+			`SUMMARY:${summary}`,
+			`DTSTART;VALUE=DATE:${start}`,
+			...(end ? [`DTEND;VALUE=DATE:${end}`] : []),
+			'END:VEVENT',
+			'END:VCALENDAR'
+		].join('\r\n')
+	};
+}
+
 beforeEach(() => {
 	vi.useFakeTimers();
 	// Sunday 29 Nov 2026, 15:00 UTC.
@@ -209,5 +227,38 @@ describe('GET /api/calendar', () => {
 		await call();
 		expect(fetchCalendars).toHaveBeenCalledTimes(2);
 		expect(fetchCalendarObjects).toHaveBeenCalledTimes(2);
+	});
+
+	it('returns all-day events as date-only start and exclusive end', async () => {
+		await load([{ name: 'Family' }]);
+		fetchCalendars.mockResolvedValue([cal('Family')]);
+		fetchCalendarObjects.mockResolvedValue([
+			allDayIcs('d1', 'Birthday', '20261130', '20261201'),
+			allDayIcs('d2', 'Trip', '20261129', '20261202'),
+			allDayIcs('d3', 'No end', '20261201')
+		]);
+
+		const body = await callJson();
+
+		expect(body.events).toEqual([
+			expect.objectContaining({
+				title: 'Birthday',
+				allDay: true,
+				start: '2026-11-30',
+				end: '2026-12-01'
+			}),
+			expect.objectContaining({
+				title: 'Trip',
+				allDay: true,
+				start: '2026-11-29',
+				end: '2026-12-02'
+			}),
+			expect.objectContaining({
+				title: 'No end',
+				allDay: true,
+				start: '2026-12-01',
+				end: '2026-12-02'
+			})
+		]);
 	});
 });

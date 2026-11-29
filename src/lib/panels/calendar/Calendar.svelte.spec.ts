@@ -50,22 +50,30 @@ describe('Calendar Panel', () => {
 	});
 });
 
-type Ev = { id: string; calendarId: string; title: string; start: string; end: string };
+type Ev = {
+	id: string;
+	calendarId: string;
+	title: string;
+	start: string;
+	end: string;
+	allDay?: boolean;
+};
 
 const info = (id: string, name: string, color: string) => ({ id, name, color, stale: false });
-const ev = (id: string, title: string, start: string, end: string, calendarId = '0'): Ev => ({
-	id,
-	calendarId,
-	title,
-	start,
-	end
-});
+const ev = (
+	id: string,
+	title: string,
+	start: string,
+	end: string,
+	calendarId = '0',
+	allDay = false
+): Ev => ({ id, calendarId, title, start, end, allDay });
 const configured = (calendars: ReturnType<typeof info>[], events: Ev[]) =>
 	Promise.resolve(
 		Response.json({
 			configured: true,
 			calendars,
-			events: events.map((e) => ({ ...e, allDay: false }))
+			events: events.map((e) => ({ allDay: false, ...e }))
 		})
 	);
 
@@ -164,5 +172,91 @@ describe('Calendar Panel agenda', () => {
 		const light = getComputedStyle(page.getByText('Day thing').element().closest('li')!);
 		expect(light.backgroundColor).toBe('rgb(255, 238, 136)');
 		expect(light.color).toBe('rgb(0, 0, 0)');
+	});
+
+	const chip = (title: string) => page.getByText(title).element().closest('li')!;
+	const allDay = (id: string, title: string, start: string, end: string, calendarId = '0') =>
+		ev(id, title, start, end, calendarId, true);
+
+	it('shows all-day events as filled chips above the timed rows, in the day they fall on', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Dark', '#0E2A59')],
+				[
+					ev('t', 'Standup', '2026-11-29T16:00:00.000Z', '2026-11-29T16:30:00.000Z'),
+					allDay('a', 'Birthday', '2026-11-29', '2026-11-30')
+				]
+			),
+			{ locale: 'en-US', timeZone: 'America/Chicago' }
+		);
+
+		await expect.element(page.getByText('Birthday')).toBeVisible();
+		const birthday = chip('Birthday');
+		const standup = chip('Standup');
+		expect(birthday.closest('section')!.textContent).toContain('Today · Sun 29 Nov');
+		expect(
+			birthday.compareDocumentPosition(standup) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		const style = getComputedStyle(birthday);
+		expect(style.backgroundColor).toBe('rgb(14, 42, 89)');
+		expect(style.color).toBe('rgb(255, 255, 255)');
+		expect(birthday.textContent).not.toMatch(/AM|PM|Day \d/);
+	});
+
+	it('shows a multi-day all-day event on each covered day as "Day n/m"', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[allDay('a', 'Trip', '2026-11-28', '2026-12-01')]
+			),
+			{ locale: 'en-US', timeZone: 'America/Chicago' }
+		);
+
+		await expect.element(page.getByText('Day 2/3')).toBeVisible();
+		const chips = page
+			.getByText('Trip')
+			.elements()
+			.map((e) => e.closest('li')!);
+		expect(chips).toHaveLength(2);
+		expect(chips[0].textContent).toContain('Day 2/3');
+		expect(chips[0].closest('section')!.textContent).toContain('Today');
+		expect(chips[1].textContent).toContain('Day 3/3');
+		expect(chips[1].closest('section')!.textContent).toContain('Tomorrow');
+	});
+
+	it('shows a timed event on each local day it overlaps, "until <end>" after the first', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Party', '2026-11-30T03:00:00.000Z', '2026-11-30T07:00:00.000Z')]
+			),
+			{ locale: 'en-US', timeZone: 'America/Chicago' }
+		);
+
+		await expect.element(page.getByText('until 1:00 AM')).toBeVisible();
+		const rows = page
+			.getByText('Party')
+			.elements()
+			.map((e) => e.closest('li')!);
+		expect(rows).toHaveLength(2);
+		expect(rows[0].closest('section')!.textContent).toContain('Today');
+		expect(rows[0].textContent).toContain('9:00 PM–1:00 AM');
+		expect(rows[1].closest('section')!.textContent).toContain('Tomorrow');
+		expect(rows[1].textContent).toContain('until 1:00 AM');
+	});
+
+	it('follows the time zone for overnight events', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Party', '2026-11-30T03:00:00.000Z', '2026-11-30T07:00:00.000Z')]
+			),
+			{ locale: 'en-US', timeZone: 'Europe/London' }
+		);
+
+		// London: 03:00–07:00 is entirely on Mon 30, so no "until".
+		await expect.element(page.getByText('Party')).toBeVisible();
+		expect(page.getByText('Party').elements()).toHaveLength(1);
+		expect(page.getByText('Party').element().closest('li')!.textContent).not.toContain('until');
 	});
 });
