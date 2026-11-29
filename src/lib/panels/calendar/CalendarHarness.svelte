@@ -2,9 +2,10 @@
 	import { QueryClientProvider, type QueryClient } from '@tanstack/svelte-query';
 	import Calendar from './Calendar.svelte';
 
-	let { client }: { client: QueryClient } = $props();
+	let { client, locale, timeZone }: { client: QueryClient; locale?: string; timeZone?: string } =
+		$props();
 </script>
 
 <QueryClientProvider {client}>
-	<Calendar />
+	<Calendar {locale} {timeZone} />
 </QueryClientProvider>

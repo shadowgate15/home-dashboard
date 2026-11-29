@@ -37,7 +37,9 @@ const toColor = (raw: unknown) =>
 function eventsFor(calendar: DAVCalendar, calendarId: string): Promise<CalendarEvent[]> {
 	return cached(`calendar:events:${calendar.url}`, TTL_MS, async () => {
 		const now = Date.now();
-		const objects = await (await client()).fetchCalendarObjects({
+		const objects = await (
+			await client()
+		).fetchCalendarObjects({
 			calendar,
 			timeRange: {
 				start: new Date(now - DAY_MS).toISOString(),

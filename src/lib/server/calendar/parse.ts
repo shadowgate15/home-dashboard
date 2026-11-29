@@ -7,7 +7,7 @@ import type { CalendarEvent } from '#lib/panels/calendar/types.ts';
  * handled yet.
  */
 export function parseTimedEvents(ics: string, calendarId: string): CalendarEvent[] {
-	const root = new ICAL.Component(ICAL.parse(ics));
+	const root = ICAL.Component.fromString(ics);
 	for (const vtimezone of root.getAllSubcomponents('vtimezone')) {
 		ICAL.TimezoneService.register(new ICAL.Timezone(vtimezone));
 	}

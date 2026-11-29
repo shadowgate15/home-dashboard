@@ -21,5 +21,4 @@ export type CalendarEvent = {
 };
 
 export type CalendarResponse =
-	| { configured: false }
-	| { configured: true; calendars: CalendarInfo[]; events: CalendarEvent[] };
+	{ configured: false } | { configured: true; calendars: CalendarInfo[]; events: CalendarEvent[] };

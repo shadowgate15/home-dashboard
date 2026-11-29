@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CalendarResponse } from '#lib/panels/calendar/types.ts';
 import type { RequestHandler } from './$types';
 
 type FakeCalendar = {
@@ -9,11 +10,19 @@ type FakeCalendar = {
 };
 type FakeObject = { url: string; data: string };
 
-const fetchCalendars = vi.fn();
-const fetchCalendarObjects = vi.fn();
+type ObjectArgs = {
+	calendar: FakeCalendar;
+	timeRange: { start: string; end: string };
+	expand?: boolean;
+	urlFilter: (url: string) => boolean;
+};
+const fetchCalendars = vi.fn<() => Promise<FakeCalendar[]>>();
+const fetchCalendarObjects = vi.fn<(args: ObjectArgs) => Promise<FakeObject[]>>();
 const createDAVClient = vi.fn();
 
 let GET: RequestHandler;
+type Configured = Extract<CalendarResponse, { configured: true }>;
+const callJson = async () => (await call()).json() as Promise<Configured>;
 const call = () => GET({} as Parameters<RequestHandler>[0]);
 
 const TTL = 5 * 60 * 1000;
@@ -88,13 +97,13 @@ describe('GET /api/calendar', () => {
 		const family = cal('Family');
 		const work = cal('Work', { calendarColor: '#AABBCCFF' });
 		fetchCalendars.mockResolvedValue([work, cal('Other'), family]);
-		fetchCalendarObjects.mockImplementation(async ({ calendar }) =>
+		fetchCalendarObjects.mockImplementation(({ calendar }) =>
 			calendar.displayName === 'Family'
-				? [ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')]
-				: [ics('w1', 'Standup', '20261129T160000Z', '20261129T163000Z')]
+				? Promise.resolve([ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')])
+				: Promise.resolve([ics('w1', 'Standup', '20261129T160000Z', '20261129T163000Z')])
 		);
 
-		const body = await (await call()).json();
+		const body = await callJson();
 
 		expect(body.configured).toBe(true);
 		expect(body.calendars.map((c: { name: string }) => c.name)).toEqual(['Family', 'Work']);
@@ -145,10 +154,12 @@ describe('GET /api/calendar', () => {
 		]);
 		fetchCalendarObjects.mockResolvedValue([]);
 
-		const body = await (await call()).json();
+		const body = await callJson();
 
 		expect(body.calendars).toHaveLength(1);
-		expect(fetchCalendarObjects.mock.calls[0][0].calendar.url).toBe('https://caldav.example/events/');
+		expect(fetchCalendarObjects.mock.calls[0][0].calendar.url).toBe(
+			'https://caldav.example/events/'
+		);
 	});
 
 	it('uses the allowlist colour override over the CalDAV colour', async () => {
@@ -156,7 +167,7 @@ describe('GET /api/calendar', () => {
 		fetchCalendars.mockResolvedValue([cal('Family')]);
 		fetchCalendarObjects.mockResolvedValue([]);
 
-		const body = await (await call()).json();
+		const body = await callJson();
 
 		expect(body.calendars[0].color).toBe('#FF8800');
 	});
@@ -172,7 +183,7 @@ describe('GET /api/calendar', () => {
 			ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')
 		]);
 
-		const body = await (await call()).json();
+		const body = await callJson();
 
 		expect(body.calendars.map((c: { name: string }) => c.name)).toEqual(['Gone', 'Twin', 'Family']);
 		const logged = vi.mocked(console.error).mock.calls.flat().join(' ');
