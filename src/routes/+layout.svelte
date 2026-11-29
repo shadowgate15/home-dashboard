@@ -36,7 +36,7 @@
 	<meta name="apple-mobile-web-app-capable" content="yes" />
 	<meta name="apple-mobile-web-app-status-bar-style" content="black" />
 	<!-- A meta tag can't read a CSS variable, so this repeats the base --color-canvas from layout.css. -->
-	<meta name="theme-color" content={theme?.canvas ?? BASE_CANVAS} />
+	<meta name="theme-color" content={theme?.palette['--color-canvas'] ?? BASE_CANVAS} />
 	<link rel="icon" href={favicon} />
 </svelte:head>
 

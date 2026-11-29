@@ -2,18 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { variables } from '../../env';
 import { SEASONAL_THEMES, resolveSeasonalTheme } from './seasons.ts';
-import type { SeasonalTheme } from './seasons.ts';
+import type { SeasonalOverride, SeasonalTheme } from './seasons.ts';
 
 const layoutCss = readFileSync('src/routes/layout.css', 'utf8');
 const on = (month: number, day: number) => new Date(2026, month - 1, day, 12);
-const nameOn = (month: number, day: number, override = 'auto') =>
+const nameOn = (month: number, day: number, override: SeasonalOverride = 'auto') =>
 	resolveSeasonalTheme(on(month, day), override)?.name;
 
 const fixture = (name: string, from: string, to: string): SeasonalTheme => ({
 	name,
 	window: { from, to },
-	palette: {},
-	canvas: '#000000'
+	palette: { '--color-canvas': '#000000' }
 });
 
 describe('resolveSeasonalTheme with auto', () => {
@@ -65,14 +64,25 @@ describe('SEASONAL_THEME env var', () => {
 	});
 });
 
-describe('christmas palette', () => {
-	const christmas = SEASONAL_THEMES.find((t) => t.name === 'christmas')!;
-	it('is defined as specified and mirrored in the stylesheet', () => {
+describe('christmas definition', () => {
+	it('runs Dec 1 to Dec 26', () => {
+		const christmas = SEASONAL_THEMES.find((t) => t.name === 'christmas')!;
 		expect(christmas.window).toEqual({ from: '12-01', to: '12-26' });
-		expect(christmas.canvas).toBe('#0b2117');
-		expect(layoutCss).toContain("[data-season='christmas']");
-		expect(layoutCss).toContain('--color-canvas: #0b2117');
-		expect(layoutCss).toContain('--color-accent: #e8c15a');
-		expect(layoutCss).toContain('--color-surface: rgb(28 46 36 / 0.85)');
+		expect(christmas.palette['--color-canvas']).toBe('#0b2117');
 	});
+});
+
+describe('layout.css token blocks', () => {
+	const block = (name: string) =>
+		layoutCss.match(new RegExp(`\\[data-season='${name}'\\]\\s*\\{([^}]*)\\}`))?.[1];
+
+	for (const theme of SEASONAL_THEMES) {
+		it(`mirror the ${theme.name} palette`, () => {
+			const css = block(theme.name);
+			expect(css).toBeDefined();
+			for (const [key, value] of Object.entries(theme.palette)) {
+				expect(css).toContain(`${key}: ${value};`);
+			}
+		});
+	}
 });
