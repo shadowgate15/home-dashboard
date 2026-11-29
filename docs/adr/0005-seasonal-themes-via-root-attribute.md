@@ -15,7 +15,7 @@ The Dashboard should look festive at set times of year (Christmas first) without
 
 ## Consequences
 
-- A new theme is a definition in `src/lib/seasons/seasons.ts` plus a token block in `layout.css`. A unit test guards the two staying in sync.
+- A new theme is a definition in `src/lib/seasons/seasons.ts` plus a token block in `layout.css`. A unit test guards the two staying in sync. A theme with a background also needs its own background component and an entry in `src/lib/seasons/backgrounds.ts`. That map lives apart from `seasons.ts` because `env.ts` imports `seasons.ts` outside the Svelte plugin, so `seasons.ts` can't import components.
 - The theme is chosen after mount, so the first paint shows the base look briefly.
 - Night mode needs no knowledge of individual themes.
 
