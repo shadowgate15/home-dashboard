@@ -10,6 +10,5 @@ export const CALENDAR_ALLOWLIST: AllowlistEntry[] = [
 	{ name: 'Cool Couples' },
 	{ name: 'Taylor' },
 	{ name: "Taylor & Kristin's Plans" },
-	{ name: 'T+K' },
-	{ name: 'US Holidays' }
+	{ name: 'T+K' }
 ];
