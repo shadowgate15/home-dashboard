@@ -26,3 +26,7 @@ vite.config.ts.timestamp-*
 test-results
 # SQLite
 *.db
+
+# implement-spec worktrees and run state
+.claude/worktrees/
+/.implement-spec/
