@@ -440,3 +440,70 @@ describe('Calendar Panel Stale', () => {
 		await expect.element(page.getByText('Dentist')).toBeVisible();
 	});
 });
+
+describe('Calendar Panel scrolling days', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	// Twelve events on Today (Chicago), all later than the faked "now".
+	const busy = Array.from({ length: 12 }, (_, i) =>
+		ev(
+			`e${i}`,
+			`Busy ${i}`,
+			new Date(Date.UTC(2026, 10, 29, 16 + i)).toISOString(),
+			new Date(Date.UTC(2026, 10, 29, 16 + i, 50)).toISOString()
+		)
+	);
+	const opts = { locale: 'en-US', timeZone: 'America/Chicago' };
+
+	const today = (screen: Awaited<ReturnType<typeof renderPanel>['screen']>) =>
+		screen.container.querySelector('section')!;
+
+	it('shows a "+N more" indicator on an overflowing day and none on a short day', async () => {
+		const { screen } = renderPanel(configured([info('0', 'Family', '#112233')], busy), opts);
+
+		await expect.element(page.getByText('Today · Sun 29 Nov')).toBeVisible();
+		const sections = (await screen).container.querySelectorAll('section');
+		await vi.waitFor(() => expect(sections[0].textContent).toMatch(/\+\d+ more/));
+		const n = Number(sections[0].textContent.match(/\+(\d+) more/)![1]);
+		expect(n).toBeGreaterThan(0);
+		expect(n).toBeLessThan(busy.length);
+		expect(sections[1].textContent).not.toContain('more');
+		expect(sections[2].textContent).not.toContain('more');
+	});
+
+	it('hides the indicator once the end of the day is scrolled into view', async () => {
+		const { screen } = renderPanel(configured([info('0', 'Family', '#112233')], busy), opts);
+
+		await expect.element(page.getByText('Today · Sun 29 Nov')).toBeVisible();
+		const section = today(await screen);
+		await vi.waitFor(() => expect(section.textContent).toMatch(/\+\d+ more/));
+		const scroller = section.querySelector<HTMLElement>('[data-scroll]')!;
+		scroller.scrollTop = scroller.scrollHeight;
+		await vi.waitFor(() => expect(section.textContent).not.toContain('more'));
+	});
+
+	it('scrolls every day back to the top after a successful refetch', async () => {
+		const { screen, client } = renderPanel(
+			configured([info('0', 'Family', '#112233')], busy),
+			opts
+		);
+
+		await expect.element(page.getByText('Today · Sun 29 Nov')).toBeVisible();
+		const section = today(await screen);
+		await vi.waitFor(() => expect(section.textContent).toMatch(/\+\d+ more/));
+		const scroller = section.querySelector<HTMLElement>('[data-scroll]')!;
+		scroller.scrollTop = scroller.scrollHeight;
+		await vi.waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
+
+		fetchMock.mockReturnValue(configured([info('0', 'Family', '#112233')], busy));
+		await client.refetchQueries({ queryKey: ['calendar'] });
+
+		await vi.waitFor(() => expect(scroller.scrollTop).toBe(0));
+	});
+});

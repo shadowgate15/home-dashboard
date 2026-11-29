@@ -235,3 +235,37 @@ test.describe('Seasonal theme', () => {
 		await expect(page.locator('[data-flake]')).toHaveCount(0);
 	});
 });
+
+test('keeps the page still when a busy day scrolls inside the Calendar Panel', async ({ page }) => {
+	const base = new Date();
+	base.setHours(23, 0, 0, 0);
+	const events = Array.from({ length: 15 }, (_, i) => ({
+		id: `e${i}`,
+		calendarId: '0',
+		title: `Busy ${i}`,
+		allDay: false,
+		start: new Date(base.getTime() + i * 60_000).toISOString(),
+		end: new Date(base.getTime() + (i + 1) * 60_000).toISOString()
+	}));
+	await page.route('**/api/calendar', (route) =>
+		route.fulfill({
+			json: {
+				configured: true,
+				calendars: [{ id: '0', name: 'Family', color: '#336699', stale: false }],
+				events
+			}
+		})
+	);
+	await page.goto('/');
+
+	const region = page.getByRole('region', { name: 'Calendar' });
+	await expect(region).toContainText(/\+\d+ more/);
+	const scroller = region.locator('[data-scroll]').first();
+	expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+	const overflow = await page.evaluate(() => ({
+		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+	}));
+	expect(overflow).toEqual({ x: 0, y: 0 });
+});
