@@ -66,6 +66,11 @@ export function parseEvents(
 			if (!next || next.toJSDate().getTime() >= limit) break;
 			const details = event.getOccurrenceDetails(next);
 			if (isDeclinedBy(details.item, owner)) continue;
+			const base = (id: string) => ({
+				id,
+				calendarId,
+				title: details.item.summary || '(No title)'
+			});
 			if (details.startDate.isDate) {
 				// Date-only values: compare by date with a day of slack either way; the Panel is exact.
 				const startDate = details.startDate.toString();
@@ -73,9 +78,7 @@ export function parseEvents(
 				if (endDate <= dayOffset(window.start, -1) || startDate >= dayOffset(window.end, 1))
 					continue;
 				events.push({
-					id: `${calendarId}:${uid}:${details.recurrenceId.toString()}`,
-					calendarId,
-					title: details.item.summary || '(No title)',
+					...base(`${calendarId}:${uid}:${details.recurrenceId.toString()}`),
 					allDay: true,
 					start: startDate,
 					end: endDate
@@ -86,9 +89,7 @@ export function parseEvents(
 			const end = details.endDate.toJSDate();
 			if (end <= window.start || start >= window.end) continue;
 			events.push({
-				id: `${calendarId}:${uid}:${details.recurrenceId.toJSDate().toISOString()}`,
-				calendarId,
-				title: details.item.summary || '(No title)',
+				...base(`${calendarId}:${uid}:${details.recurrenceId.toJSDate().toISOString()}`),
 				allDay: false,
 				start: start.toISOString(),
 				end: end.toISOString()
