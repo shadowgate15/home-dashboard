@@ -2,9 +2,15 @@
 	import fontUrl from '@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2?url';
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// One client for the whole app. Nothing is hydrated from SSR: the server renders only the shell.
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { refetchOnReconnect: true } }
+	});
 </script>
 
 <svelte:head>
@@ -16,4 +22,6 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+<QueryClientProvider client={queryClient}>
+	{@render children()}
+</QueryClientProvider>
