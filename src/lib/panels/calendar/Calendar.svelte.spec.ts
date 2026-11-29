@@ -14,10 +14,13 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function renderPanel(response: Promise<Response>) {
+function renderPanel(
+	response: Promise<Response>,
+	props: { locale?: string; timeZone?: string } = {}
+) {
 	fetchMock.mockReturnValue(response);
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return { client, screen: render(CalendarHarness, { client }) };
+	return { client, screen: render(CalendarHarness, { client, ...props }) };
 }
 
 describe('Calendar Panel', () => {
@@ -44,5 +47,122 @@ describe('Calendar Panel', () => {
 		const query = client.getQueryCache().find({ queryKey: ['calendar'] })!;
 		const options = query.observers[0].options;
 		expect(options.refetchInterval).toBe(5 * 60 * 1000);
+	});
+});
+
+type Ev = { id: string; calendarId: string; title: string; start: string; end: string };
+
+const info = (id: string, name: string, color: string) => ({ id, name, color, stale: false });
+const ev = (id: string, title: string, start: string, end: string, calendarId = '0'): Ev => ({
+	id,
+	calendarId,
+	title,
+	start,
+	end
+});
+const configured = (calendars: ReturnType<typeof info>[], events: Ev[]) =>
+	Promise.resolve(
+		Response.json({
+			configured: true,
+			calendars,
+			events: events.map((e) => ({ ...e, allDay: false }))
+		})
+	);
+
+describe('Calendar Panel agenda', () => {
+	beforeEach(() => {
+		// Sun 29 Nov 2026, 09:00 in Chicago. Only Date is faked so the query still runs.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('shows three day headings for the Kiosk-local dates', async () => {
+		renderPanel(configured([info('0', 'Family', '#112233')], []), {
+			locale: 'en-US',
+			timeZone: 'America/Chicago'
+		});
+
+		await expect.element(page.getByText('Today · Sun 29 Nov')).toBeVisible();
+		await expect.element(page.getByText('Tomorrow · Mon 30 Nov')).toBeVisible();
+		await expect.element(page.getByText('Tue 1 Dec', { exact: true })).toBeVisible();
+	});
+
+	it('follows the time zone when picking the days', async () => {
+		renderPanel(configured([info('0', 'Family', '#112233')], []), {
+			locale: 'en-US',
+			timeZone: 'Pacific/Auckland'
+		});
+
+		await expect.element(page.getByText('Today · Mon 30 Nov')).toBeVisible();
+		await expect.element(page.getByText('Tomorrow · Tue 1 Dec')).toBeVisible();
+		await expect.element(page.getByText('Wed 2 Dec', { exact: true })).toBeVisible();
+	});
+
+	it('shows "Nothing scheduled" in every empty day', async () => {
+		const { screen } = renderPanel(configured([info('0', 'Family', '#112233')], []), {
+			locale: 'en-US',
+			timeZone: 'America/Chicago'
+		});
+
+		await expect.element(page.getByText('Today · Sun 29 Nov')).toBeVisible();
+		const text = (await screen).container.textContent ?? '';
+		expect(text.split('Nothing scheduled')).toHaveLength(4);
+	});
+
+	it('puts each event under its local day, in a row with a start–end time and title', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[
+					ev('a', 'Dentist', '2026-11-30T15:00:00.000Z', '2026-11-30T16:30:00.000Z'),
+					ev('b', 'Standup', '2026-11-29T16:00:00.000Z', '2026-11-29T16:30:00.000Z')
+				]
+			),
+			{ locale: 'en-US', timeZone: 'America/Chicago' }
+		);
+
+		await expect.element(page.getByText('Dentist')).toBeVisible();
+		const dentist = page.getByText('Dentist').element().closest('li')!;
+		expect(dentist.closest('section')!.textContent).toContain('Tomorrow · Mon 30 Nov');
+		expect(dentist.textContent).toContain('9:00 AM–10:30 AM');
+		const standup = page.getByText('Standup').element().closest('li')!;
+		expect(standup.closest('section')!.textContent).toContain('Today · Sun 29 Nov');
+	});
+
+	it('formats times in the locale 24h format', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Dentist', '2026-11-29T21:00:00.000Z', '2026-11-29T22:30:00.000Z')]
+			),
+			{ locale: 'en-GB', timeZone: 'America/Chicago' }
+		);
+
+		await expect.element(page.getByText('Dentist')).toBeVisible();
+		expect(page.getByText('Dentist').element().closest('li')!.textContent).toContain('15:00–16:30');
+	});
+
+	it('fills rows in the Calendar colour with the higher-contrast of black or white text', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Dark', '#0E2A59'), info('1', 'Light', '#FFEE88')],
+				[
+					ev('a', 'Night thing', '2026-11-29T16:00:00.000Z', '2026-11-29T17:00:00.000Z', '0'),
+					ev('b', 'Day thing', '2026-11-29T18:00:00.000Z', '2026-11-29T19:00:00.000Z', '1')
+				]
+			),
+			{ locale: 'en-US', timeZone: 'America/Chicago' }
+		);
+
+		await expect.element(page.getByText('Night thing')).toBeVisible();
+		const dark = getComputedStyle(page.getByText('Night thing').element().closest('li')!);
+		expect(dark.backgroundColor).toBe('rgb(14, 42, 89)');
+		expect(dark.color).toBe('rgb(255, 255, 255)');
+		const light = getComputedStyle(page.getByText('Day thing').element().closest('li')!);
+		expect(light.backgroundColor).toBe('rgb(255, 238, 136)');
+		expect(light.color).toBe('rgb(0, 0, 0)');
 	});
 });
