@@ -69,4 +69,70 @@ describe('Weather Panel', () => {
 			expect(screen.container.querySelector(`svg.${icon}`)).not.toBeNull();
 		});
 	}
+
+	describe('Stale', () => {
+		const failure = () => Promise.resolve(new Response('nope', { status: 500 }));
+		const stale = (container: Element) =>
+			container.querySelector('[data-testid="stale-indicator"]');
+		const refetch = (client: QueryClient) => client.refetchQueries({ queryKey: ['weather'] });
+
+		async function loaded() {
+			fetchMock.mockReturnValue(ok(body()));
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const screen = await render(WeatherHarness, { client });
+			await expect.element(text('62°')).toBeVisible();
+			return { client, container: screen.container };
+		}
+
+		it('keeps the forecast and shows the indicator with "as of" time after a failed refetch', async () => {
+			const { client, container } = await loaded();
+			expect(stale(container)).toBeNull();
+
+			fetchMock.mockReturnValue(failure());
+			await refetch(client);
+
+			await expect.element(text('62°')).toBeVisible();
+			await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+			expect(stale(container)!.textContent).toMatch(/as of \d{1,2}:\d{2}/);
+			expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
+		});
+
+		it('shifts the top block below the indicator only while Stale', async () => {
+			const { client, container } = await loaded();
+			const row = container.querySelector('svg.lucide-cloud-sun')!.parentElement!;
+			const normalTop = row.getBoundingClientRect().top;
+
+			fetchMock.mockReturnValue(failure());
+			await refetch(client);
+			await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+			const indicatorBottom = stale(container)!.getBoundingClientRect().bottom;
+			expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(indicatorBottom);
+
+			fetchMock.mockReturnValue(ok(body()));
+			await refetch(client);
+			await vi.waitFor(() => expect(stale(container)).toBeNull());
+			expect(row.getBoundingClientRect().top).toBe(normalTop);
+		});
+
+		it('shows only the icon, with no caption or error text, when the first fetch fails', async () => {
+			const screen = await renderPanel(failure());
+
+			await vi.waitFor(() => expect(stale(screen.container)).not.toBeNull());
+			expect(stale(screen.container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
+			expect(screen.container.textContent?.trim()).toBe('');
+		});
+
+		it('removes the indicator when a later refetch succeeds', async () => {
+			const { client, container } = await loaded();
+			fetchMock.mockReturnValue(failure());
+			await refetch(client);
+			await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+
+			fetchMock.mockReturnValue(ok(body({ temp: 64 })));
+			await refetch(client);
+
+			await expect.element(text('64°')).toBeVisible();
+			expect(stale(container)).toBeNull();
+		});
+	});
 });
