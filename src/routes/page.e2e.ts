@@ -128,6 +128,43 @@ test.describe('Seasonal theme', () => {
 		expect(ratio).toBeGreaterThanOrEqual(7);
 	});
 
+	test('draws the Christmas background behind the Panels on Dec 10', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+		await page.goto('/');
+
+		const bg = page.getByTestId('season-background');
+		await expect(bg).toBeAttached();
+		const box = await bg.evaluate((el) => {
+			const s = getComputedStyle(el);
+			const r = el.getBoundingClientRect();
+			return {
+				position: s.position,
+				pointerEvents: s.pointerEvents,
+				w: r.width,
+				h: r.height,
+				trees: el.querySelectorAll('svg').length
+			};
+		});
+		expect(box).toMatchObject({ position: 'fixed', pointerEvents: 'none', w: 1180, h: 820 });
+		expect(box.trees).toBeGreaterThan(0);
+
+		// The Panels are the topmost thing at their centre, so the background sits behind them.
+		const clock = page.getByRole('region', { name: 'Clock' });
+		await expect(clock).toBeVisible();
+		expect(
+			await clock.evaluate((el) => {
+				const r = el.getBoundingClientRect();
+				const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+				return el.contains(top);
+			})
+		).toBe(true);
+		const overflow = await page.evaluate(() => ({
+			x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+			y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+		}));
+		expect(overflow).toEqual({ x: 0, y: 0 });
+	});
+
 	test('shows falling snow behind the Panels on Dec 10', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
 		await page.goto('/');
@@ -168,6 +205,7 @@ test.describe('Seasonal theme', () => {
 
 		await expect(page.locator('html')).not.toHaveAttribute('data-season', /.*/);
 		expect(await themeColor(page)).toBe('#0c0c0c');
+		await expect(page.getByTestId('season-background')).toHaveCount(0);
 		await expect(page.locator('[data-flake]')).toHaveCount(0);
 	});
 });
