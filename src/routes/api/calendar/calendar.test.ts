@@ -18,6 +18,7 @@ type ObjectArgs = {
 };
 const fetchCalendars = vi.fn<() => Promise<FakeCalendar[]>>();
 const fetchCalendarObjects = vi.fn<(args: ObjectArgs) => Promise<FakeObject[]>>();
+const fetchCalendarUserAddresses = vi.fn<() => Promise<string[]>>();
 const createDAVClient = vi.fn();
 
 let GET: RequestHandler;
@@ -134,7 +135,13 @@ beforeEach(() => {
 	fetchCalendars.mockReset();
 	fetchCalendarObjects.mockReset();
 	createDAVClient.mockReset();
-	createDAVClient.mockResolvedValue({ fetchCalendars, fetchCalendarObjects });
+	fetchCalendarUserAddresses.mockReset();
+	fetchCalendarUserAddresses.mockResolvedValue([]);
+	createDAVClient.mockResolvedValue({
+		fetchCalendars,
+		fetchCalendarObjects,
+		fetchCalendarUserAddresses
+	});
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -421,6 +428,43 @@ describe('GET /api/calendar', () => {
 			);
 
 			expect(body.events.map((e) => e.title).sort()).toEqual(['Other declined', 'Tentative']);
+		});
+
+		it("also leaves out events declined under one of the owner's other invite addresses", async () => {
+			fetchCalendarUserAddresses.mockResolvedValue([
+				'mailto:Me.Alias@icloud.com',
+				'/123/principal/'
+			]);
+			const body = await withEvents(
+				object(
+					'a',
+					meeting(
+						'declined-alias',
+						'SUMMARY:Declined',
+						'ATTENDEE;PARTSTAT=DECLINED:mailto:me.alias@icloud.com'
+					)
+				),
+				object('b', meeting('kept', 'SUMMARY:Kept'))
+			);
+
+			expect(body.events.map((e) => e.title)).toEqual(['Kept']);
+		});
+
+		it('still drops events declined under the username when the address set fails', async () => {
+			fetchCalendarUserAddresses.mockRejectedValue(new Error('propfind failed'));
+			const body = await withEvents(
+				object(
+					'a',
+					meeting(
+						'declined',
+						'SUMMARY:Declined',
+						'ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com'
+					)
+				),
+				object('b', meeting('kept', 'SUMMARY:Kept'))
+			);
+
+			expect(body.events.map((e) => e.title)).toEqual(['Kept']);
 		});
 
 		it('titles an event with no summary "(No title)"', async () => {

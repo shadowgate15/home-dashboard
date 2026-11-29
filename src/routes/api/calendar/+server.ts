@@ -3,7 +3,7 @@ import { createDAVClient, type DAVCalendar } from 'tsdav';
 import { ICLOUD_APP_PASSWORD, ICLOUD_USERNAME } from '$app/env/private';
 import { icloudAccount, type IcloudAccount } from '#lib/server/calendar/account.ts';
 import { CALENDAR_ALLOWLIST } from '#lib/server/calendar/allowlist.ts';
-import { parseEvents } from '#lib/server/calendar/parse.ts';
+import { emailOf, parseEvents } from '#lib/server/calendar/parse.ts';
 import { cached, cachedWithLastGood } from '#lib/server/ttl-cache.ts';
 import type { CalendarEvent, CalendarInfo, CalendarResponse } from '#lib/panels/calendar/types.ts';
 import type { RequestHandler } from './$types';
@@ -33,6 +33,28 @@ const eventCalendars = (account: IcloudAccount) =>
 		return all.filter((c) => c.components?.includes('VEVENT'));
 	});
 
+/**
+ * The owner's emails: the username plus the principal's calendar-user-address-set, since iCloud
+ * often invites an @icloud.com alias rather than the Apple ID. Falls back to the username alone.
+ */
+const ownerEmails = (account: IcloudAccount) =>
+	cached<Set<string>>('calendar:owner', TTL_MS, async () => {
+		const emails = new Set([account.username.toLowerCase()]);
+		try {
+			// tsdav types `account` as required, but the client fills in its own logged-in account.
+			const fetchAddresses = (await client(account)).fetchCalendarUserAddresses as (
+				params?: object
+			) => Promise<string[]>;
+			for (const address of await fetchAddresses()) {
+				const email = emailOf(address);
+				if (email) emails.add(email);
+			}
+		} catch (err) {
+			console.error('calendar: could not fetch the owner addresses, using the username', err);
+		}
+		return emails;
+	});
+
 /** iCloud reports `#RRGGBBAA`; the alpha is dropped. */
 const toColor = (raw: unknown) =>
 	typeof raw === 'string' && /^#[0-9a-f]{6}/i.test(raw) ? raw.slice(0, 7) : FALLBACK_COLOR;
@@ -57,6 +79,7 @@ async function loadCalendar(
 		throw new Error(reason);
 	}
 	const [calendar] = matches;
+	const owner = await ownerEmails(account);
 	const now = Date.now();
 	const window = { start: new Date(now - DAY_MS), end: new Date(now + 4 * DAY_MS) };
 	const objects = await (
@@ -71,7 +94,7 @@ async function loadCalendar(
 	return {
 		color: entry.color ?? toColor(calendar.calendarColor),
 		events: objects.flatMap((o) =>
-			typeof o.data === 'string' ? parseEvents(o.data, id, window, account.username) : []
+			typeof o.data === 'string' ? parseEvents(o.data, id, window, owner) : []
 		)
 	};
 }

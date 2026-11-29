@@ -1,14 +1,17 @@
 import ICAL from 'ical.js';
 import type { CalendarEvent } from '#lib/panels/calendar/types.ts';
 
-const isDeclinedBy = (item: ICAL.Event, ownerEmail: string) =>
-	item.attendees.some(
-		(a) =>
-			a.getParameter('partstat') === 'DECLINED' &&
-			String(a.getFirstValue())
-				.replace(/^mailto:/i, '')
-				.toLowerCase() === ownerEmail.toLowerCase()
-	);
+/** Lower-cased email of a `mailto:` address or bare email; undefined for anything else. */
+export const emailOf = (address: string) => {
+	const email = address.trim().replace(/^mailto:/i, '');
+	return email.includes('@') && !email.includes('/') ? email.toLowerCase() : undefined;
+};
+
+const isDeclinedBy = (item: ICAL.Event, owner: ReadonlySet<string>) =>
+	item.attendees.some((a) => {
+		const email = emailOf(String(a.getFirstValue()));
+		return a.getParameter('partstat') === 'DECLINED' && !!email && owner.has(email);
+	});
 
 const dayOffset = (at: Date, days: number) =>
 	new Date(at.getTime() + days * 86400000).toISOString().slice(0, 10);
@@ -24,14 +27,14 @@ const MAX_OCCURRENCES = 100_000;
 /**
  * Parses one calendar object's ICS into timed events overlapping `window`. VTIMEZONEs shipped with
  * the object are registered so TZID times resolve to the right instants whatever the server's own
- * zone. Occurrences the account owner (`ownerEmail`) declined are dropped; tentative ones stay. RRULE masters are expanded here (iCloud's `<expand>` strips the VTIMEZONE, ADR-0006), with
+ * zone. Occurrences the account owner declined (as any of the lower-cased `owner` emails) are dropped; tentative ones stay. RRULE masters are expanded here (iCloud's `<expand>` strips the VTIMEZONE, ADR-0006), with
  * EXDATEs honoured and overrides applied by RECURRENCE-ID. All-day events keep date-only start and exclusive end.
  */
 export function parseEvents(
 	ics: string,
 	calendarId: string,
 	window: Window,
-	ownerEmail: string
+	owner: ReadonlySet<string>
 ): CalendarEvent[] {
 	const root = ICAL.Component.fromString(ics);
 	for (const vtimezone of root.getAllSubcomponents('vtimezone')) {
@@ -61,7 +64,7 @@ export function parseEvents(
 			const next = iterator.next();
 			if (!next || next.toJSDate().getTime() >= limit) break;
 			const details = event.getOccurrenceDetails(next);
-			if (isDeclinedBy(details.item, ownerEmail)) continue;
+			if (isDeclinedBy(details.item, owner)) continue;
 			if (details.startDate.isDate) {
 				// Date-only values: compare by date with a day of slack either way; the Panel is exact.
 				const startDate = details.startDate.toString();
