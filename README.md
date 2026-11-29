@@ -6,13 +6,13 @@ The iPad acts as a **Kiosk**. It runs the app as a full-screen home-screen web a
 
 ## Features
 
-v1 shows one fixed, non-scrolling grid of **Panels**:
+v1 shows one fixed grid of **Panels**. The page itself never scrolls:
 
 | Panel    | Source                                | Interaction     |
 | -------- | ------------------------------------- | --------------- |
 | Clock    | Device time                           | —               |
 | Weather  | [Open-Meteo](https://open-meteo.com/) | —               |
-| Calendar | iCloud over CalDAV (read-only)        | —               |
+| Calendar | iCloud over CalDAV, read-only         | Scroll each day |
 | Tasks    | Todoist (one project or filter)       | Tap to complete |
 
 Always-on behaviour:
