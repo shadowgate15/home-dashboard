@@ -82,7 +82,7 @@
 			transform: translate3d(0, -20px, 0);
 		}
 		to {
-			transform: translate3d(var(--drift), calc(100vh + 20px), 0);
+			transform: translate3d(var(--drift), calc(100dvh + 20px), 0);
 		}
 	}
 	@keyframes sway {

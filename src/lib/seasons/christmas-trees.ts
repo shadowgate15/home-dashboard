@@ -1,47 +1,47 @@
-// Pine tree: x centre, height, and lights as [dx, y, colour] on a 100-wide tree.
+// Pine trees: x centre, height, and lights offset dx from the centre at height y.
 const RED = '#d8323c';
 const GOLD = '#f0c75e';
-export type Light = [number, number, string];
-export const trees: { x: number; h: number; lights: Light[] }[] = [
-	{ x: 40, h: 150, lights: [] },
+export type Light = { dx: number; y: number; colour: string };
+export const trees: { x: number; height: number; lights: Light[] }[] = [
+	{ x: 40, height: 150, lights: [] },
 	{
 		x: 150,
-		h: 220,
+		height: 220,
 		lights: [
-			[-10, 120, RED],
-			[14, 80, GOLD],
-			[4, 160, GOLD]
+			{ dx: -10, y: 120, colour: RED },
+			{ dx: 14, y: 80, colour: GOLD },
+			{ dx: 4, y: 160, colour: GOLD }
 		]
 	},
-	{ x: 260, h: 130, lights: [] },
-	{ x: 380, h: 190, lights: [[8, 100, RED]] },
+	{ x: 260, height: 130, lights: [] },
+	{ x: 380, height: 190, lights: [{ dx: 8, y: 100, colour: RED }] },
 	{
 		x: 500,
-		h: 240,
+		height: 240,
 		lights: [
-			[-12, 140, GOLD],
-			[10, 90, RED]
+			{ dx: -12, y: 140, colour: GOLD },
+			{ dx: 10, y: 90, colour: RED }
 		]
 	},
-	{ x: 610, h: 140, lights: [] },
-	{ x: 730, h: 200, lights: [[-6, 110, GOLD]] },
-	{ x: 850, h: 150, lights: [] },
+	{ x: 610, height: 140, lights: [] },
+	{ x: 730, height: 200, lights: [{ dx: -6, y: 110, colour: GOLD }] },
+	{ x: 850, height: 150, lights: [] },
 	{
 		x: 960,
-		h: 230,
+		height: 230,
 		lights: [
-			[12, 130, RED],
-			[-10, 70, GOLD]
+			{ dx: 12, y: 130, colour: RED },
+			{ dx: -10, y: 70, colour: GOLD }
 		]
 	},
-	{ x: 1080, h: 170, lights: [] },
-	{ x: 1160, h: 210, lights: [[-8, 100, GOLD]] }
+	{ x: 1080, height: 170, lights: [] },
+	{ x: 1160, height: 210, lights: [{ dx: -8, y: 100, colour: GOLD }] }
 ];
 
-// A three-tier pine, apex at the origin's top, base on the y=0 line.
-export const outline = (h: number) =>
+// A three-tier pine as fractions of its height, apex at the top, base on the y=0 line.
+export const outline = (height: number) =>
 	[
-		[0, -h],
+		[0, -1],
 		[-0.3, -0.45],
 		[-0.15, -0.45],
 		[-0.4, -0.1],
@@ -53,5 +53,5 @@ export const outline = (h: number) =>
 		[0.15, -0.45],
 		[0.3, -0.45]
 	]
-		.map(([x, y], i) => (i === 0 ? `0,${-h}` : `${x * h},${y * h}`))
+		.map(([x, y]) => `${x * height},${y * height}`)
 		.join(' ');

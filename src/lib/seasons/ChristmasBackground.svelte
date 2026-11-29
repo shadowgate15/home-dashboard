@@ -7,8 +7,8 @@
 	<svg viewBox="0 0 1200 260" preserveAspectRatio="xMidYMax slice">
 		{#each trees as t (t.x)}
 			<g transform="translate({t.x} 260)">
-				<polygon points={outline(t.h)} fill="#03100a" />
-				{#each t.lights as [dx, y, colour] (y)}
+				<polygon points={outline(t.height)} fill="#03100a" />
+				{#each t.lights as { dx, y, colour } (y)}
 					<circle cx={dx} cy={-y} r="3.5" fill={colour} />
 				{/each}
 			</g>
