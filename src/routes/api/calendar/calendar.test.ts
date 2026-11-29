@@ -311,6 +311,34 @@ describe('GET /api/calendar', () => {
 		]);
 	});
 
+	describe('overnight events', () => {
+		const overnight = (uid: string, day: string, next: string) =>
+			object(uid, [
+				`UID:${uid}`,
+				'SUMMARY:Late shift',
+				`DTSTART;TZID=America/New_York:${day}T220000`,
+				`DTEND;TZID=America/New_York:${next}T010000`
+			]);
+
+		it('returns a 22:00 to 01:00 local event as the two instants across midnight', async () => {
+			const body = await withEvents(overnight('late', '20261130', '20261201'));
+
+			expect(body.events.map((e) => [e.start, e.end])).toEqual([
+				['2026-12-01T03:00:00.000Z', '2026-12-01T06:00:00.000Z']
+			]);
+		});
+
+		it('keeps one whose start is before the window and only its end inside', async () => {
+			// Window starts 28 Nov 04:00Z (23:00 on the 27th in New York), mid-event.
+			vi.setSystemTime(new Date('2026-11-29T04:00:00Z'));
+			const body = await withEvents(overnight('late', '20261127', '20261128'));
+
+			expect(body.events.map((e) => [e.start, e.end])).toEqual([
+				['2026-11-28T03:00:00.000Z', '2026-11-28T06:00:00.000Z']
+			]);
+		});
+	});
+
 	describe('recurring events', () => {
 		// Window is Sat 28 Nov 15:00Z to Thu 3 Dec 15:00Z; the server runs in UTC.
 		const practice = [
