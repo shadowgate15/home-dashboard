@@ -35,6 +35,19 @@ test('shows the Dashboard without scrolling', async ({ page }) => {
 	expect(overflow).toEqual({ x: 0, y: 0 });
 });
 
+test('shows "Calendar not set up" in the Calendar region without scrolling', async ({ page }) => {
+	// No iCloud account is configured in e2e, so the real endpoint answers { configured: false }.
+	await page.goto('/');
+
+	await expect(page.getByRole('region', { name: 'Calendar' })).toContainText('Calendar not set up');
+
+	const overflow = await page.evaluate(() => ({
+		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+	}));
+	expect(overflow).toEqual({ x: 0, y: 0 });
+});
+
 test('shows a time in the Clock once the page has loaded', async ({ page }) => {
 	await page.goto('/');
 
