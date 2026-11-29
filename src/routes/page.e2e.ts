@@ -24,3 +24,35 @@ test('shows a time in the Clock once the page has loaded', async ({ page }) => {
 		/\d{1,2}:\d{2}/
 	);
 });
+
+// The widest likely time string in a 12h and a 24h locale.
+for (const { locale, at, shown } of [
+	{ locale: 'en-US', at: '2026-11-28T12:59:00', shown: '12:59 PM' },
+	{ locale: 'en-GB', at: '2026-11-28T22:59:00', shown: '22:59' }
+]) {
+	test.describe(`in ${locale}`, () => {
+		test.use({ locale });
+
+		test('fills the Clock slot with the time without overflowing it', async ({ page }) => {
+			await page.clock.setFixedTime(new Date(at));
+			await page.goto('/');
+			await page.evaluate(() => document.fonts.ready);
+
+			const time = page.getByRole('region', { name: 'Clock' }).locator('time');
+			await expect(time).toHaveText(shown);
+
+			const { timeWidth, contentWidth, slotWidth } = await time.evaluate((el) => {
+				const box = el.parentElement!;
+				const style = getComputedStyle(box);
+				return {
+					timeWidth: el.scrollWidth,
+					contentWidth:
+						box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+					slotWidth: el.closest('section')!.clientWidth
+				};
+			});
+			expect(timeWidth).toBeLessThanOrEqual(contentWidth);
+			expect(timeWidth).toBeGreaterThan(slotWidth * 0.85);
+		});
+	});
+}
