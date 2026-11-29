@@ -51,21 +51,21 @@ async function loadCalendar(entry: { name: string; color?: string }, id: string)
 	}
 	const [calendar] = matches;
 	const now = Date.now();
+	const window = { start: new Date(now - DAY_MS), end: new Date(now + 4 * DAY_MS) };
 	const objects = await (
 		await client()
 	).fetchCalendarObjects({
 		calendar,
-		timeRange: {
-			start: new Date(now - DAY_MS).toISOString(),
-			end: new Date(now + 4 * DAY_MS).toISOString()
-		},
+		timeRange: { start: window.start.toISOString(), end: window.end.toISOString() },
 		// No <expand>: iCloud's expansion strips the VTIMEZONE. tsdav's default filter drops
 		// URLs without ".ics".
 		urlFilter: () => true
 	});
 	return {
 		color: entry.color ?? toColor(calendar.calendarColor),
-		events: objects.flatMap((o) => (typeof o.data === 'string' ? parseTimedEvents(o.data, id) : []))
+		events: objects.flatMap((o) =>
+			typeof o.data === 'string' ? parseTimedEvents(o.data, id, window, ICLOUD_USERNAME!) : []
+		)
 	};
 }
 
