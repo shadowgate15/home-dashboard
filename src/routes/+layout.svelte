@@ -6,6 +6,7 @@
 	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import { resolveSeasonalTheme } from '#lib/seasons/seasons.ts';
 	import { BACKGROUNDS } from '#lib/seasons/backgrounds.ts';
+	import Snow from '#lib/seasons/Snow.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -41,6 +42,9 @@
 
 {#if Background}
 	<Background />
+{/if}
+{#if theme?.effect?.type === 'snow'}
+	<Snow count={theme.effect.count} size={theme.effect.size} speed={theme.effect.speed} />
 {/if}
 
 <QueryClientProvider client={queryClient}>

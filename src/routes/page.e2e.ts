@@ -165,6 +165,40 @@ test.describe('Seasonal theme', () => {
 		expect(overflow).toEqual({ x: 0, y: 0 });
 	});
 
+	test('shows falling snow behind the Panels on Dec 10', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-flake]')).toHaveCount(40);
+		const layer = await page.locator('[data-snow]').evaluate((el) => {
+			const s = getComputedStyle(el);
+			const main = getComputedStyle(document.querySelector('main')!);
+			return {
+				position: s.position,
+				pointerEvents: s.pointerEvents,
+				snowZ: Number(s.zIndex),
+				mainZ: Number(main.zIndex)
+			};
+		});
+		expect(layer.position).toBe('fixed');
+		expect(layer.pointerEvents).toBe('none');
+		expect(layer.snowZ).toBeLessThan(layer.mainZ);
+
+		const overflow = await page.evaluate(() => ({
+			x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+			y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+		}));
+		expect(overflow).toEqual({ x: 0, y: 0 });
+	});
+
+	test('pauses the snow under Reduce Motion', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-flake]').first()).toHaveCSS('animation-play-state', 'paused');
+	});
+
 	test('shows the base look on Nov 28', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 10, 28, 12));
 		await page.goto('/');
@@ -172,5 +206,6 @@ test.describe('Seasonal theme', () => {
 		await expect(page.locator('html')).not.toHaveAttribute('data-season', /.*/);
 		expect(await themeColor(page)).toBe('#0c0c0c');
 		await expect(page.getByTestId('season-background')).toHaveCount(0);
+		await expect(page.locator('[data-flake]')).toHaveCount(0);
 	});
 });
