@@ -17,19 +17,20 @@
 
 /* Semantic tokens, mapped to Carbonfox (nightfox.nvim). Night mode redefines these. */
 @theme {
+	/* theme-color in src/routes/+layout.svelte must match --color-canvas. */
 	--color-canvas: #0c0c0c;
 	--color-surface: #252525;
 	--color-text: #f2f4f8;
 	--color-muted: #b6b8bb;
 	--color-accent: #78a9ff;
-	--color-stale: #f1c21b;
+	--color-stale: #be95ff;
 	--color-danger: #ee5396;
 	--font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Safety net under Guided Access: never let the Kiosk scroll. The e2e scroll check still catches overflow. */
 html,
 body {
-	height: 100%;
 	overflow: hidden;
 }
 

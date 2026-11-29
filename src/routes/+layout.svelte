@@ -11,6 +11,7 @@
 	<link rel="preload" as="font" type="font/woff2" href={fontUrl} crossorigin="anonymous" />
 	<meta name="apple-mobile-web-app-capable" content="yes" />
 	<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+	<!-- Must match --color-canvas in layout.css: a meta tag can't read a CSS variable. -->
 	<meta name="theme-color" content="#0c0c0c" />
 	<link rel="icon" href={favicon} />
 </svelte:head>
