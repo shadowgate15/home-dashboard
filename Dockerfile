@@ -10,7 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 RUN pnpm install --frozen-lockfile
 COPY . .
 # The build validates env vars, so it needs a placeholder DATABASE_URL.
-RUN DATABASE_URL=local.db pnpm build
+RUN DATABASE_URL=local.db \
+  WEATHER_LONGITUDE=41.8781 \
+  WEATHER_LATITUDE=-87.6298 \
+  pnpm build
 
 # Node version: keep the major in sync with .nvmrc (the source of truth).
 FROM node:26-slim AS runtime
