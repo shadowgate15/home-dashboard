@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Droplets from '@lucide/svelte/icons/droplets';
-	import StaleIndicator from '../StaleIndicator.svelte';
+	import StaleIndicator, { STALE_TOP_PADDING } from '../StaleIndicator.svelte';
 	import { describeCondition } from './conditions';
 	import { createWeatherQuery } from './query';
 
@@ -19,7 +19,7 @@
 
 <div
 	class="relative flex h-full flex-col px-[4cqi] pb-[3cqi] text-center {isStale
-		? 'pt-[10cqi]'
+		? STALE_TOP_PADDING
 		: 'pt-[4cqi]'}"
 >
 	{#if query.isError}

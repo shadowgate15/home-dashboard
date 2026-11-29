@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Top padding a Panel uses while Stale, so its content clears the indicator. */
+	export const STALE_TOP_PADDING = 'pt-[10cqi]';
+</script>
+
 <script lang="ts">
 	import RefreshCwOff from '@lucide/svelte/icons/refresh-cw-off';
 
@@ -20,7 +25,7 @@
 	);
 </script>
 
-<!-- Place inside a `relative` Panel container. Occupies the top 10cqi of the Panel. -->
+<!-- Place inside a `relative` Panel container, padded by STALE_TOP_PADDING while shown. -->
 <div
 	data-testid="stale-indicator"
 	class="absolute top-[2cqi] right-[3cqi] flex h-[8cqi] items-center gap-[1.5cqi] text-[5cqi] leading-none text-stale"
