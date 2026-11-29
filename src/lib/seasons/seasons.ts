@@ -6,8 +6,8 @@ export type SeasonalTheme = {
 	palette: Record<string, string>;
 	/** Canvas hex, used for <meta name="theme-color">. */
 	canvas: string;
-	/** Slots for the background and ambient effect tickets. */
-	background?: Record<string, unknown>;
+	/** Slots for the background and ambient effect tickets. `background` keys into backgrounds.ts, kept apart because env.ts imports this file outside the Svelte plugin. */
+	background?: string;
 	effect?: Record<string, unknown>;
 };
 
@@ -20,7 +20,8 @@ export const SEASONAL_THEMES: SeasonalTheme[] = [
 			'--color-surface': 'rgb(28 46 36 / 0.85)',
 			'--color-accent': '#e8c15a'
 		},
-		canvas: '#0b2117'
+		canvas: '#0b2117',
+		background: 'christmas'
 	}
 ];
 

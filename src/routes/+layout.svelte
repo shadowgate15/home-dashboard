@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import { resolveSeasonalTheme } from '#lib/seasons/seasons.ts';
+	import { BACKGROUNDS } from '#lib/seasons/backgrounds.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -16,6 +17,7 @@
 	onMount(() => {
 		theme = resolveSeasonalTheme(new Date(), data.seasonalTheme);
 	});
+	const Background = $derived(theme?.background ? BACKGROUNDS[theme.background] : undefined);
 	$effect(() => {
 		const root = document.documentElement;
 		if (theme) root.dataset.season = theme.name;
@@ -36,6 +38,10 @@
 	<meta name="theme-color" content={theme?.canvas ?? BASE_CANVAS} />
 	<link rel="icon" href={favicon} />
 </svelte:head>
+
+{#if Background}
+	<Background />
+{/if}
 
 <QueryClientProvider client={queryClient}>
 	{@render children()}
