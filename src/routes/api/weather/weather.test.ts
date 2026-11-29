@@ -20,6 +20,18 @@ const fixture = (over: { code?: number; isDay?: number } = {}) => ({
 		temperature_2m_max: [68.5],
 		temperature_2m_min: [49.2],
 		precipitation_probability_max: [35]
+	},
+	utc_offset_seconds: -6 * 3600,
+	// Two days of local hours from 2026-11-28T00:00; hour i has temperature 40.4 + i.
+	hourly: {
+		time: Array.from({ length: 48 }, (_, i) => {
+			const day = i < 24 ? '28' : '29';
+			return `2026-11-${day}T${String(i % 24).padStart(2, '0')}:00`;
+		}),
+		temperature_2m: Array.from({ length: 48 }, (_, i) => 40.4 + i),
+		weather_code: Array.from({ length: 48 }, (_, i) => i),
+		is_day: Array.from({ length: 48 }, (_, i) => (i % 24 >= 7 && i % 24 < 17 ? 1 : 0)),
+		precipitation_probability: Array.from({ length: 48 }, (_, i) => i * 2)
 	}
 });
 
@@ -32,6 +44,8 @@ let fetchMock: Mock<typeof fetch>;
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	// 15:30 in the fixture's local time (UTC-6).
+	vi.setSystemTime(new Date('2026-11-28T21:30:00Z'));
 	fetchMock = vi.fn<typeof fetch>();
 	vi.stubGlobal('fetch', fetchMock);
 });
@@ -49,7 +63,14 @@ describe('GET /api/weather', () => {
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({
 			current: { temp: 62, feelsLike: 58, code: 2, isDay: true },
-			today: { high: 69, low: 49, precipChance: 35 }
+			today: { high: 69, low: 49, precipChance: 35 },
+			hours: [15, 16, 17, 18].map((h) => ({
+				time: new Date(Date.UTC(2026, 10, 28, h + 6)).toISOString(),
+				temp: Math.round(40.4 + h),
+				code: h,
+				isDay: h < 17,
+				precipChance: h * 2
+			}))
 		});
 	});
 
@@ -104,5 +125,29 @@ describe('GET /api/weather', () => {
 		await vi.advanceTimersByTimeAsync(TTL * 50);
 		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
 		expect((await call()).status).toBe(502);
+	});
+
+	it('returns 502 when the hourly forecast does not cover the next 4 hours', async () => {
+		await vi.advanceTimersByTimeAsync(TTL * 6);
+		const f = fixture();
+		f.hourly.time = f.hourly.time.slice(0, 16);
+		fetchMock.mockReturnValueOnce(json(f));
+
+		expect((await call()).status).toBe(502);
+	});
+
+	it('rolls the 4 hours over midnight when the current hour is late in the day', async () => {
+		await vi.advanceTimersByTimeAsync(TTL * 70);
+		vi.setSystemTime(new Date('2026-11-29T04:10:00Z')); // 22:10 local on the 28th
+		fetchMock.mockReturnValueOnce(json(fixture()));
+
+		const { hours } = await (await call()).json();
+
+		expect(hours.map((h: { time: string }) => h.time)).toEqual([
+			'2026-11-29T04:00:00.000Z',
+			'2026-11-29T05:00:00.000Z',
+			'2026-11-29T06:00:00.000Z',
+			'2026-11-29T07:00:00.000Z'
+		]);
 	});
 });
