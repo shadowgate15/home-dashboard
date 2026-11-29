@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { textOn } from './contrast';
 	import { groupByDay } from './days';
+	import { moreBelow } from './moreBelow';
 	import { createCalendarQuery } from './query';
 
 	// Both default to the Kiosk's own; tests pass them to pin the output.
@@ -10,6 +11,15 @@
 	const timeFormat = $derived(
 		new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone })
 	);
+
+	let root = $state<HTMLElement>();
+	const hidden = $state<number[]>([0, 0, 0]);
+
+	// A successful refetch (even with identical data) sends every day back to the top.
+	$effect(() => {
+		void query.dataUpdatedAt;
+		root?.querySelectorAll('[data-scroll]').forEach((el) => el.scrollTo({ top: 0 }));
+	});
 
 	const data = $derived(query.data?.configured ? query.data : undefined);
 	// Re-read on every render, so a refetch re-evaluates the days.
@@ -25,7 +35,7 @@
 		<p class="text-[3.5cqi] text-muted">Calendar not set up</p>
 	</div>
 {:else if days}
-	<div class="flex h-full flex-col gap-[1.5cqi] p-[2cqi]">
+	<div bind:this={root} class="flex h-full flex-col gap-[1.5cqi] p-[2cqi]">
 		{#each days as day, i (day.key)}
 			<section class="flex min-h-0 flex-col overflow-hidden {i === 0 ? 'flex-[2]' : 'flex-1'}">
 				<h2 class="shrink-0 pb-[0.5cqi] text-[2.6cqi] leading-tight font-medium text-muted">
@@ -34,19 +44,34 @@
 				{#if day.events.length === 0}
 					<p class="text-[2.4cqi] text-muted">Nothing scheduled</p>
 				{:else}
-					<ul class="flex flex-col gap-[0.8cqi]">
-						{#each day.events as event (event.id)}
-							{@const fill = colorOf(event.calendarId)}
-							<li
-								class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
-								style:background-color={fill}
-								style:color={textOn(fill)}
+					<div class="relative min-h-0 flex-1">
+						<div
+							data-scroll
+							class="h-full overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
+							use:moreBelow={{ items: day.events, onChange: (n) => (hidden[i] = n) }}
+						>
+							<ul class="flex flex-col gap-[0.8cqi]">
+								{#each day.events as event (event.id)}
+									{@const fill = colorOf(event.calendarId)}
+									<li
+										class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
+										style:background-color={fill}
+										style:color={textOn(fill)}
+									>
+										<span class="shrink-0 tabular-nums">{range(event.start, event.end)}</span>
+										<span class="truncate">{event.title}</span>
+									</li>
+								{/each}
+							</ul>
+						</div>
+						{#if hidden[i] > 0}
+							<div
+								class="pointer-events-none absolute inset-x-0 bottom-0 flex h-[6cqi] items-end justify-center bg-gradient-to-t from-surface to-transparent text-[2.2cqi] text-muted"
 							>
-								<span class="shrink-0 tabular-nums">{range(event.start, event.end)}</span>
-								<span class="truncate">{event.title}</span>
-							</li>
-						{/each}
-					</ul>
+								<span>+{hidden[i]} more ⌄</span>
+							</div>
+						{/if}
+					</div>
 				{/if}
 			</section>
 		{/each}
