@@ -57,20 +57,31 @@ for (const { locale, at, shown } of [
 	});
 }
 
-test('shows the current temperature in the Weather region and still fits the viewport', async ({
+test('shows the current temperature and next 4 hours in the Weather region and still fits the viewport', async ({
 	page
 }) => {
 	await page.route('**/api/weather', (route) =>
 		route.fulfill({
 			json: {
 				current: { temp: 62, feelsLike: 58, code: 2, isDay: true },
-				today: { high: 69, low: 49, precipChance: 35 }
+				today: { high: 69, low: 49, precipChance: 35 },
+				hours: [15, 16, 17, 18].map((h) => ({
+					time: new Date(2026, 10, 28, h).toISOString(),
+					temp: 60 + h,
+					code: 2,
+					isDay: true,
+					precipChance: h === 16 ? 40 : 0
+				}))
 			}
 		})
 	);
 	await page.goto('/');
 
-	await expect(page.getByRole('region', { name: 'Weather' })).toContainText('62°');
+	const weather = page.getByRole('region', { name: 'Weather' });
+	await expect(weather).toContainText('62°');
+	await expect(weather.getByTestId('hour')).toHaveCount(4);
+	await expect(weather.getByTestId('hour').first()).toContainText('75°');
+	await expect(weather.getByTestId('hour-rain').nth(1)).toHaveText('40%');
 
 	const overflow = await page.evaluate(() => ({
 		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,

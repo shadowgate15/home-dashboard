@@ -4,14 +4,23 @@
 	import { describeCondition } from './conditions';
 	import { createWeatherQuery } from './query';
 
+	let { locale }: { locale?: string } = $props();
+
+	const RAIN_SHOWN_AT = 20;
+
 	const query = createWeatherQuery();
+	const hourFormat = $derived(new Intl.DateTimeFormat(locale, { hour: 'numeric' }));
 
 	const data = $derived(query.data);
 	const isStale = $derived(query.isError && !!data);
 	const condition = $derived(data && describeCondition(data.current.code, data.current.isDay));
 </script>
 
-<div class="relative h-full px-[4cqi] text-center {isStale ? 'pt-[10cqi]' : 'pt-[4cqi]'}">
+<div
+	class="relative flex h-full flex-col px-[4cqi] pb-[3cqi] text-center {isStale
+		? 'pt-[10cqi]'
+		: 'pt-[4cqi]'}"
+>
 	{#if query.isError}
 		<StaleIndicator dataUpdatedAt={data ? query.dataUpdatedAt : undefined} />
 	{/if}
@@ -36,5 +45,25 @@
 				<span>{data.today.precipChance}%</span>
 			</span>
 		</p>
+		<div class="mt-auto border-t border-muted/30 pt-[3cqi]">
+			<ul class="grid grid-cols-4 gap-[2cqi]">
+				{#each data.hours as hour (hour.time)}
+					{@const HourIcon = describeCondition(hour.code, hour.isDay).icon}
+					<li data-testid="hour" class="flex flex-col items-center gap-[1cqi]">
+						<time datetime={hour.time} class="text-[6cqi] leading-tight text-muted">
+							{hourFormat.format(new Date(hour.time))}
+						</time>
+						<HourIcon class="size-[9cqi] text-accent" strokeWidth={1.5} aria-hidden="true" />
+						<span class="text-[8cqi] leading-none text-text tabular-nums">{hour.temp}°</span>
+						<span
+							data-testid="hour-rain"
+							class="h-[6cqi] text-[6cqi] leading-none text-accent tabular-nums"
+						>
+							{hour.precipChance >= RAIN_SHOWN_AT ? `${hour.precipChance}%` : ''}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		</div>
 	{/if}
 </div>
