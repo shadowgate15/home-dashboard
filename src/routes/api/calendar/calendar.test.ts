@@ -1,23 +1,202 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestHandler } from './$types';
 
-vi.mock('$app/env/private', () => ({
-	ICLOUD_USERNAME: undefined,
-	ICLOUD_APP_PASSWORD: undefined
-}));
+type FakeCalendar = {
+	url: string;
+	displayName: string;
+	components: string[];
+	calendarColor?: string;
+};
+type FakeObject = { url: string; data: string };
+
+const fetchCalendars = vi.fn();
+const fetchCalendarObjects = vi.fn();
+const createDAVClient = vi.fn();
 
 let GET: RequestHandler;
+const call = () => GET({} as Parameters<RequestHandler>[0]);
 
-beforeEach(async () => {
+const TTL = 5 * 60 * 1000;
+
+async function load(
+	allowlist: { name: string; color?: string }[],
+	env: { ICLOUD_USERNAME?: string; ICLOUD_APP_PASSWORD?: string } = {
+		ICLOUD_USERNAME: 'me@example.com',
+		ICLOUD_APP_PASSWORD: 'app-pass'
+	}
+) {
 	vi.resetModules();
+	vi.doMock('$app/env/private', () => env);
+	vi.doMock('tsdav', () => ({ createDAVClient }));
+	vi.doMock('#lib/server/calendar/allowlist.ts', () => ({ CALENDAR_ALLOWLIST: allowlist }));
 	({ GET } = await import('./+server'));
+}
+
+const cal = (name: string, over: Partial<FakeCalendar> = {}): FakeCalendar => ({
+	url: `https://caldav.example/${encodeURIComponent(name)}/`,
+	displayName: name,
+	components: ['VEVENT'],
+	calendarColor: '#112233FF',
+	...over
+});
+
+function ics(uid: string, summary: string, dtstart: string, dtend: string): FakeObject {
+	return {
+		url: `https://caldav.example/obj/${uid}.ics`,
+		data: [
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'PRODID:-//test//EN',
+			'BEGIN:VEVENT',
+			`UID:${uid}`,
+			`SUMMARY:${summary}`,
+			`DTSTART:${dtstart}`,
+			`DTEND:${dtend}`,
+			'END:VEVENT',
+			'END:VCALENDAR'
+		].join('\r\n')
+	};
+}
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	// Sunday 29 Nov 2026, 15:00 UTC.
+	vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
+	fetchCalendars.mockReset();
+	fetchCalendarObjects.mockReset();
+	createDAVClient.mockReset();
+	createDAVClient.mockResolvedValue({ fetchCalendars, fetchCalendarObjects });
+	vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
 describe('GET /api/calendar', () => {
 	it('returns 200 { configured: false } when no iCloud account is configured', async () => {
-		const res = await GET({} as Parameters<RequestHandler>[0]);
+		await load([], { ICLOUD_USERNAME: undefined, ICLOUD_APP_PASSWORD: undefined });
+		const res = await call();
 
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ configured: false });
+		expect(createDAVClient).not.toHaveBeenCalled();
+	});
+
+	it('returns the allowlisted Calendars in allowlist order with their one-off timed events', async () => {
+		await load([{ name: 'Family' }, { name: 'Work' }]);
+		const family = cal('Family');
+		const work = cal('Work', { calendarColor: '#AABBCCFF' });
+		fetchCalendars.mockResolvedValue([work, cal('Other'), family]);
+		fetchCalendarObjects.mockImplementation(async ({ calendar }) =>
+			calendar.displayName === 'Family'
+				? [ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')]
+				: [ics('w1', 'Standup', '20261129T160000Z', '20261129T163000Z')]
+		);
+
+		const body = await (await call()).json();
+
+		expect(body.configured).toBe(true);
+		expect(body.calendars.map((c: { name: string }) => c.name)).toEqual(['Family', 'Work']);
+		expect(body.calendars[0]).toMatchObject({ name: 'Family', color: '#112233', stale: false });
+		expect(body.calendars[1]).toMatchObject({ name: 'Work', color: '#AABBCC' });
+		const familyId = body.calendars[0].id;
+		expect(body.events).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					calendarId: familyId,
+					title: 'Dentist',
+					allDay: false,
+					start: '2026-11-30T14:00:00.000Z',
+					end: '2026-11-30T15:00:00.000Z'
+				})
+			])
+		);
+		expect(body.events).toHaveLength(2);
+		expect(new Set(body.events.map((e: { id: string }) => e.id)).size).toBe(2);
+		expect(createDAVClient).toHaveBeenCalledWith(
+			expect.objectContaining({
+				serverUrl: 'https://caldav.icloud.com',
+				credentials: { username: 'me@example.com', password: 'app-pass' },
+				authMethod: 'Basic'
+			})
+		);
+	});
+
+	it('fetches about -1 to +4 days around now, without expand, with a permissive urlFilter', async () => {
+		await load([{ name: 'Family' }]);
+		fetchCalendars.mockResolvedValue([cal('Family')]);
+		fetchCalendarObjects.mockResolvedValue([]);
+
+		await call();
+
+		const args = fetchCalendarObjects.mock.calls[0][0];
+		expect(args.expand).toBeFalsy();
+		expect(args.urlFilter('https://caldav.example/obj/no-extension')).toBe(true);
+		expect(new Date(args.timeRange.start).toISOString()).toBe('2026-11-28T15:00:00.000Z');
+		expect(new Date(args.timeRange.end).toISOString()).toBe('2026-12-03T15:00:00.000Z');
+	});
+
+	it('ignores VTODO-only lists that share a name with an event Calendar', async () => {
+		await load([{ name: 'Home' }]);
+		fetchCalendars.mockResolvedValue([
+			cal('Home', { components: ['VTODO'], url: 'https://caldav.example/reminders/' }),
+			cal('Home', { url: 'https://caldav.example/events/' })
+		]);
+		fetchCalendarObjects.mockResolvedValue([]);
+
+		const body = await (await call()).json();
+
+		expect(body.calendars).toHaveLength(1);
+		expect(fetchCalendarObjects.mock.calls[0][0].calendar.url).toBe('https://caldav.example/events/');
+	});
+
+	it('uses the allowlist colour override over the CalDAV colour', async () => {
+		await load([{ name: 'Family', color: '#FF8800' }]);
+		fetchCalendars.mockResolvedValue([cal('Family')]);
+		fetchCalendarObjects.mockResolvedValue([]);
+
+		const body = await (await call()).json();
+
+		expect(body.calendars[0].color).toBe('#FF8800');
+	});
+
+	it('logs a missing name, and a duplicate name with its URLs, giving that Calendar no events', async () => {
+		await load([{ name: 'Gone' }, { name: 'Twin' }, { name: 'Family' }]);
+		fetchCalendars.mockResolvedValue([
+			cal('Twin', { url: 'https://caldav.example/t1/' }),
+			cal('Twin', { url: 'https://caldav.example/t2/' }),
+			cal('Family')
+		]);
+		fetchCalendarObjects.mockResolvedValue([
+			ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')
+		]);
+
+		const body = await (await call()).json();
+
+		expect(body.calendars.map((c: { name: string }) => c.name)).toEqual(['Gone', 'Twin', 'Family']);
+		const logged = vi.mocked(console.error).mock.calls.flat().join(' ');
+		expect(logged).toContain('Gone');
+		expect(logged).toContain('Twin');
+		expect(logged).toContain('https://caldav.example/t1/');
+		expect(logged).toContain('https://caldav.example/t2/');
+		expect(body.events).toHaveLength(1);
+	});
+
+	it('serves from cache within the TTL and refetches after it', async () => {
+		await load([{ name: 'Family' }]);
+		fetchCalendars.mockResolvedValue([cal('Family')]);
+		fetchCalendarObjects.mockResolvedValue([]);
+
+		await call();
+		vi.advanceTimersByTime(TTL - 1000);
+		await call();
+		expect(fetchCalendars).toHaveBeenCalledTimes(1);
+		expect(fetchCalendarObjects).toHaveBeenCalledTimes(1);
+
+		vi.advanceTimersByTime(2000);
+		await call();
+		expect(fetchCalendars).toHaveBeenCalledTimes(2);
+		expect(fetchCalendarObjects).toHaveBeenCalledTimes(2);
 	});
 });
