@@ -22,12 +22,10 @@ const fixture = (over: { code?: number; isDay?: number } = {}) => ({
 		precipitation_probability_max: [35]
 	},
 	utc_offset_seconds: -6 * 3600,
-	// Two days of local hours from 2026-11-28T00:00; hour i has temperature 40.4 + i.
+	// Two days of hours from local midnight on 2026-11-28 (UTC-6), as unix seconds
+	// (timeformat=unixtime); hour i has temperature 40.4 + i.
 	hourly: {
-		time: Array.from({ length: 48 }, (_, i) => {
-			const day = i < 24 ? '28' : '29';
-			return `2026-11-${day}T${String(i % 24).padStart(2, '0')}:00`;
-		}),
+		time: Array.from({ length: 48 }, (_, i) => Date.UTC(2026, 10, 28, 6 + i) / 1000),
 		temperature_2m: Array.from({ length: 48 }, (_, i) => 40.4 + i),
 		weather_code: Array.from({ length: 48 }, (_, i) => i),
 		is_day: Array.from({ length: 48 }, (_, i) => (i % 24 >= 7 && i % 24 < 17 ? 1 : 0)),
@@ -78,7 +76,7 @@ describe('GET /api/weather', () => {
 		});
 	});
 
-	it('asks upstream for the configured location and units with timezone=auto', async () => {
+	it('asks upstream for the configured location and units with timezone=auto and unix times', async () => {
 		fetchMock.mockReturnValueOnce(json(fixture()));
 
 		await call();
@@ -88,6 +86,7 @@ describe('GET /api/weather', () => {
 		expect(url.searchParams.get('latitude')).toBe('41.88');
 		expect(url.searchParams.get('longitude')).toBe('-87.63');
 		expect(url.searchParams.get('timezone')).toBe('auto');
+		expect(url.searchParams.get('timeformat')).toBe('unixtime');
 		expect(url.searchParams.get('temperature_unit')).toBe('fahrenheit');
 	});
 
@@ -145,6 +144,25 @@ describe('GET /api/weather', () => {
 			'2026-11-29T05:00:00.000Z',
 			'2026-11-29T06:00:00.000Z',
 			'2026-11-29T07:00:00.000Z'
+		]);
+	});
+
+	it('returns 4 consecutive real hours across a daylight-saving change', async () => {
+		// Chicago falls back at 2026-11-01T07:00Z (02:00 CDT becomes 01:00 CST). The response
+		// reports the offset in force after the change, which is wrong for the earlier hours.
+		vi.setSystemTime(new Date('2026-11-01T05:40:00Z')); // 00:40 CDT
+		const f = fixture();
+		f.utc_offset_seconds = -6 * 3600;
+		f.hourly.time = Array.from({ length: 48 }, (_, i) => Date.UTC(2026, 10, 1, 5 + i) / 1000);
+		fetchMock.mockReturnValueOnce(json(f));
+
+		const { hours } = (await (await call()).json()) as { hours: { time: string }[] };
+
+		expect(hours.map((h) => h.time)).toEqual([
+			'2026-11-01T05:00:00.000Z',
+			'2026-11-01T06:00:00.000Z',
+			'2026-11-01T07:00:00.000Z',
+			'2026-11-01T08:00:00.000Z'
 		]);
 	});
 });

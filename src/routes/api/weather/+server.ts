@@ -18,9 +18,8 @@ type OpenMeteo = {
 		temperature_2m_min: number[];
 		precipitation_probability_max: (number | null)[];
 	};
-	utc_offset_seconds: number;
 	hourly: {
-		time: string[];
+		time: number[]; // unix seconds (timeformat=unixtime)
 		temperature_2m: number[];
 		weather_code: number[];
 		is_day: number[];
@@ -31,21 +30,23 @@ type OpenMeteo = {
 const HOUR_MS = 60 * 60 * 1000;
 const HOURS_SHOWN = 4;
 
-// Open-Meteo's hourly `time` is local (timezone=auto) with no offset, so shift it by
-// utc_offset_seconds to get the instant; the client then formats it in its own zone.
+function assertFinite(values: unknown[]): void {
+	if (!values.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+		throw new Error('Open-Meteo returned unusable data');
+	}
+}
+
 function toHours(raw: OpenMeteo, now: number): Weather['hours'] {
-	const { hourly, utc_offset_seconds: offset } = raw;
-	const instants = hourly.time.map((t) => Date.parse(`${t}:00Z`) - offset * 1000);
+	const { hourly } = raw;
+	assertFinite(hourly.time);
+	const instants = hourly.time.map((t) => t * 1000);
 	const start = instants.findIndex((at) => at <= now && now < at + HOUR_MS);
 	if (start < 0 || start + HOURS_SHOWN > instants.length) {
 		throw new Error('Open-Meteo hourly forecast does not cover the next hours');
 	}
 	return Array.from({ length: HOURS_SHOWN }, (_, k) => {
 		const i = start + k;
-		const values = [hourly.temperature_2m[i], hourly.weather_code[i], hourly.is_day[i]];
-		if (!values.every((n) => typeof n === 'number' && Number.isFinite(n))) {
-			throw new Error('Open-Meteo returned unusable data');
-		}
+		assertFinite([hourly.temperature_2m[i], hourly.weather_code[i], hourly.is_day[i]]);
 		return {
 			time: new Date(instants[i]).toISOString(),
 			temp: Math.round(hourly.temperature_2m[i]),
@@ -58,17 +59,14 @@ function toHours(raw: OpenMeteo, now: number): Weather['hours'] {
 
 function toWeather(raw: OpenMeteo): Weather {
 	const { current, daily } = raw;
-	const numbers = [
+	assertFinite([
 		current.temperature_2m,
 		current.apparent_temperature,
 		current.weather_code,
 		current.is_day,
 		daily.temperature_2m_max[0],
 		daily.temperature_2m_min[0]
-	];
-	if (!numbers.every((n) => typeof n === 'number' && Number.isFinite(n))) {
-		throw new Error('Open-Meteo returned unusable data');
-	}
+	]);
 	return {
 		current: {
 			temp: Math.round(current.temperature_2m),
@@ -81,6 +79,8 @@ function toWeather(raw: OpenMeteo): Weather {
 			low: Math.round(daily.temperature_2m_min[0]),
 			precipChance: Math.round(daily.precipitation_probability_max[0] ?? 0)
 		},
+		// Picked when the cache fills, so the first slot can lag the clock by up to the TTL.
+		// That is acceptable for a 10-minute TTL.
 		hours: toHours(raw, Date.now())
 	};
 }
@@ -97,6 +97,8 @@ async function load(): Promise<Weather> {
 	url.searchParams.set('hourly', 'temperature_2m,weather_code,is_day,precipitation_probability');
 	url.searchParams.set('forecast_days', '2');
 	url.searchParams.set('timezone', 'auto');
+	// Real instants, so hours stay correct across a daylight-saving change.
+	url.searchParams.set('timeformat', 'unixtime');
 	url.searchParams.set('temperature_unit', WEATHER_UNITS === 'metric' ? 'celsius' : 'fahrenheit');
 
 	const res = await fetch(url);
