@@ -182,18 +182,26 @@ describe('Weather Panel', () => {
 			expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
 		});
 
+		// Pin the clock to a single-digit hour (local time) so the result doesn't depend on
+		// when the suite runs. Only Date is faked, so TanStack Query and waitFor still tick.
 		for (const { locale, asOf } of [
-			{ locale: 'en-US', asOf: /^as of \d{1,2}:\d{2}\s[AP]M$/ },
-			{ locale: 'en-GB', asOf: /^as of \d{2}:\d{2}$/ }
+			{ locale: 'en-US', asOf: 'as of 9:05 AM' },
+			{ locale: 'en-GB', asOf: 'as of 9:05' }
 		]) {
 			it(`formats the "as of" time for ${locale}`, async () => {
-				const { client, container } = await loaded(locale);
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(new Date(2026, 10, 28, 9, 5));
+				try {
+					const { client, container } = await loaded(locale);
 
-				fetchMock.mockReturnValue(failure());
-				await refetch(client);
+					fetchMock.mockReturnValue(failure());
+					await refetch(client);
 
-				await vi.waitFor(() => expect(stale(container)).not.toBeNull());
-				expect(stale(container)!.textContent.replace(/\s+/g, ' ').trim()).toMatch(asOf);
+					await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+					expect(stale(container)!.textContent.replace(/\s+/g, ' ').trim()).toBe(asOf);
+				} finally {
+					vi.useRealTimers();
+				}
 			});
 		}
 
