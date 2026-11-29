@@ -263,3 +263,83 @@ describe('Calendar Panel legend', () => {
 		expect(tomorrow).toBeCloseTo(third, 0);
 	});
 });
+
+describe('Calendar Panel "Now" and finished events', () => {
+	beforeEach(() => {
+		// Sun 29 Nov 2026, 10:00 in Chicago. Only Date is faked so the query still runs.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-29T16:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const props = { locale: 'en-US', timeZone: 'America/Chicago' };
+	const rowOf = (title: string) => page.getByText(title).element().closest('li')!;
+
+	it('rings the in-progress event in the accent and labels it "Now"', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Standup', '2026-11-29T15:30:00.000Z', '2026-11-29T16:30:00.000Z')]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Standup')).toBeVisible();
+		const row = rowOf('Standup');
+		expect(row.textContent).toContain('Now');
+		const accent = getComputedStyle(document.documentElement)
+			.getPropertyValue('--color-accent')
+			.trim();
+		const probe = document.createElement('div');
+		probe.style.color = accent;
+		document.body.append(probe);
+		const accentRgb = getComputedStyle(probe).color;
+		probe.remove();
+		expect(getComputedStyle(row).boxShadow).toContain(accentRgb);
+	});
+
+	it('hides timed events that have already ended', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[
+					ev('a', 'Breakfast', '2026-11-29T14:00:00.000Z', '2026-11-29T15:00:00.000Z'),
+					ev('b', 'Later', '2026-11-29T20:00:00.000Z', '2026-11-29T21:00:00.000Z')
+				]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Later')).toBeVisible();
+		expect(page.getByText('Breakfast').query()).toBeNull();
+	});
+
+	it('shows a future event plainly, with no label or ring', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Later', '2026-11-29T20:00:00.000Z', '2026-11-29T21:00:00.000Z')]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Later')).toBeVisible();
+		const row = rowOf('Later');
+		expect(row.textContent).not.toContain('Now');
+		expect(getComputedStyle(row).boxShadow).toBe('none');
+	});
+
+	it('does not hide an ended event on a later day', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Tomorrow thing', '2026-11-30T15:00:00.000Z', '2026-11-30T16:00:00.000Z')]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Tomorrow thing')).toBeVisible();
+	});
+});
