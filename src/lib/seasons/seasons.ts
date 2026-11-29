@@ -8,7 +8,8 @@ export type SeasonalTheme = {
 	canvas: string;
 	/** Slots for the background and ambient effect tickets. */
 	background?: Record<string, unknown>;
-	effect?: Record<string, unknown>;
+	/** Ambient effect. Snow count, size and speed default to 40, 1 and 1. */
+	effect?: { type: 'snow'; count?: number; size?: number; speed?: number };
 };
 
 export const SEASONAL_THEMES: SeasonalTheme[] = [
@@ -20,7 +21,8 @@ export const SEASONAL_THEMES: SeasonalTheme[] = [
 			'--color-surface': 'rgb(28 46 36 / 0.85)',
 			'--color-accent': '#e8c15a'
 		},
-		canvas: '#0b2117'
+		canvas: '#0b2117',
+		effect: { type: 'snow', count: 40, size: 1, speed: 1 }
 	}
 ];
 

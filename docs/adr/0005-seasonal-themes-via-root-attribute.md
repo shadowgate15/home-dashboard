@@ -18,3 +18,7 @@ The Dashboard should look festive at set times of year (Christmas first) without
 - A new theme is a definition in `src/lib/seasons/seasons.ts` plus a token block in `layout.css`. A unit test guards the two staying in sync.
 - The theme is chosen after mount, so the first paint shows the base look briefly.
 - Night mode needs no knowledge of individual themes.
+
+## Pause hook
+
+Effects pause while `<html>` has the `data-effects-paused` attribute. Night mode sets it. Snow also pauses under `prefers-reduced-motion: reduce`.
