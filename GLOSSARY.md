@@ -8,7 +8,9 @@
 
 **Host**: The machine on the home LAN that runs the server, as a single-node k3s cluster. It is currently an Intel MacBook Pro.
 
-**Household**: The shared audience of the Dashboard. There are no user accounts. Data that belongs to one person, such as their calendar, is configured on the server and told apart by colour.
+**Household**: The shared audience of the Dashboard. There are no user accounts. Calendars are configured on the server, and their events are told apart by each Calendar's colour.
+
+**Calendar**: One iCloud calendar shown on the Calendar Panel, with its own name and colour. It is a calendar, not a person: one person may have several Calendars, and a shared calendar is one Calendar. Use "Calendar Panel" for the Panel itself, and "Calendar" rather than _feed_ or _person_.
 
 **Stale**: The state of a Panel whose latest fetch failed. The Panel keeps showing its last good data and adds a visible indicator. A Stale Panel never goes blank.
 
