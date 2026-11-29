@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { GET } from './+server';
+import type { RequestHandler } from './$types';
 
 vi.mock('$app/env/private', () => ({
 	WEATHER_LATITUDE: 41.88,
@@ -38,11 +38,15 @@ const fixture = (over: { code?: number; isDay?: number } = {}) => ({
 const json = (body: unknown, status = 200) =>
 	Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-const call = () => GET({} as Parameters<typeof GET>[0]);
+let GET: RequestHandler;
+const call = () => GET({} as Parameters<RequestHandler>[0]);
 
 let fetchMock: Mock<typeof fetch>;
 
-beforeEach(() => {
+beforeEach(async () => {
+	// A fresh module per test, so no test sees another's cached response.
+	vi.resetModules();
+	({ GET } = await import('./+server'));
 	vi.useFakeTimers();
 	// 15:30 in the fixture's local time (UTC-6).
 	vi.setSystemTime(new Date('2026-11-28T21:30:00Z'));
@@ -76,7 +80,6 @@ describe('GET /api/weather', () => {
 
 	it('asks upstream for the configured location and units with timezone=auto', async () => {
 		fetchMock.mockReturnValueOnce(json(fixture()));
-		await vi.advanceTimersByTimeAsync(TTL * 10);
 
 		await call();
 
@@ -89,7 +92,6 @@ describe('GET /api/weather', () => {
 	});
 
 	it('does not fetch again within 10 minutes, and does after', async () => {
-		await vi.advanceTimersByTimeAsync(TTL * 20);
 		fetchMock.mockImplementation(() => Promise.resolve(Response.json(fixture())));
 
 		await call();
@@ -103,7 +105,6 @@ describe('GET /api/weather', () => {
 	});
 
 	it('returns 502 when upstream fails, even while an expired entry exists', async () => {
-		await vi.advanceTimersByTimeAsync(TTL * 30);
 		fetchMock.mockReturnValueOnce(json(fixture()));
 		expect((await call()).status).toBe(200);
 
@@ -113,7 +114,6 @@ describe('GET /api/weather', () => {
 	});
 
 	it('returns 502 when upstream returns unusable data, and does not cache it', async () => {
-		await vi.advanceTimersByTimeAsync(TTL * 40);
 		fetchMock.mockReturnValueOnce(json({ current: {} }));
 		expect((await call()).status).toBe(502);
 
@@ -122,13 +122,11 @@ describe('GET /api/weather', () => {
 	});
 
 	it('returns 502 when the network request throws', async () => {
-		await vi.advanceTimersByTimeAsync(TTL * 50);
 		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
 		expect((await call()).status).toBe(502);
 	});
 
 	it('returns 502 when the hourly forecast does not cover the next 4 hours', async () => {
-		await vi.advanceTimersByTimeAsync(TTL * 6);
 		const f = fixture();
 		f.hourly.time = f.hourly.time.slice(0, 16);
 		fetchMock.mockReturnValueOnce(json(f));
@@ -137,7 +135,6 @@ describe('GET /api/weather', () => {
 	});
 
 	it('rolls the 4 hours over midnight when the current hour is late in the day', async () => {
-		await vi.advanceTimersByTimeAsync(TTL * 70);
 		vi.setSystemTime(new Date('2026-11-29T04:10:00Z')); // 22:10 local on the 28th
 		fetchMock.mockReturnValueOnce(json(fixture()));
 
