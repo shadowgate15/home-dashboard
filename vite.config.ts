@@ -20,6 +20,9 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	],
+	// Icons are deep-imported per file. Pre-bundling them makes Vite re-optimize and reload
+	// the browser tests mid-run whenever a Panel adds a new icon, so serve them as source.
+	optimizeDeps: { exclude: ['@lucide/svelte'] },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [
