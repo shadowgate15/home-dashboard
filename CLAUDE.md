@@ -18,7 +18,7 @@ Client-only Panels such as Clock are only a component. A Panel that shows fetche
 2. A `@tanstack/svelte-query` query with its own `refetchInterval`.
 3. A component that renders the loading, data and Stale states. Stale means an error while earlier `data` exists, and the last good data stays visible.
 
-Secrets stay in server code. Add every new env var to `src/env.ts` and `.env.example`, since production reads them from the `dashboard-env` Kubernetes Secret. Writes use `createMutation` with an optimistic update and rollback.
+Secrets stay in server code. Add every new env var to `src/env.ts` and `.env.example`, since production reads them from the `dashboard-env` Kubernetes Secret. `pnpm build` validates env vars, so also give every required (non-optional) env var a placeholder value in the build-stage `RUN ... pnpm build` step of the `Dockerfile`, or the image build fails. Writes use `createMutation` with an optimistic update and rollback.
 
 ## Before finishing
 
