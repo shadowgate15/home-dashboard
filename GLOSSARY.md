@@ -2,7 +2,7 @@
 
 **Dashboard**: The single full-screen view shown on the Kiosk. In v1 it is one fixed grid of Panels that never scrolls.
 
-**Panel**: One self-contained tile on the Dashboard, such as Clock, Weather, Calendar or Tasks. A Panel is made of three pieces: a server endpoint (`/api/<panel>`), a TanStack query, and a Svelte component. Use "Panel" rather than _widget_, _card_ or _tile_.
+**Panel**: One self-contained tile on the Dashboard, such as Clock, Weather, Calendar or Tasks. A Panel that shows fetched data is made of three pieces: a server endpoint (`/api/<panel>`), a TanStack query, and a Svelte component. Panels that show no fetched data, such as Clock, are only a component. Use "Panel" rather than _widget_, _card_ or _tile_.
 
 **Kiosk**: The mounted iPad that runs the Dashboard as a home-screen web app, locked with Guided Access. It has no keyboard and no hover, only touch.
 

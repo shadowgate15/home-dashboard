@@ -16,3 +16,11 @@ test('shows the Dashboard without scrolling', async ({ page }) => {
 	}));
 	expect(overflow).toEqual({ x: 0, y: 0 });
 });
+
+test('shows a time in the Clock once the page has loaded', async ({ page }) => {
+	await page.goto('/');
+
+	await expect(page.getByRole('region', { name: 'Clock' }).locator('time')).toHaveText(
+		/\d{1,2}:\d{2}/
+	);
+});
