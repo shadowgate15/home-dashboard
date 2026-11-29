@@ -2,6 +2,24 @@ import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 1180, height: 820 } });
 
+// Absolute instants, so the stub does not depend on the wall-clock hour.
+const weather = {
+	current: { temp: 62, feelsLike: 58, code: 2, isDay: true },
+	today: { high: 69, low: 49, precipChance: 35 },
+	hours: [15, 16, 17, 18].map((h) => ({
+		time: new Date(2026, 10, 28, h).toISOString(),
+		temp: 60 + h,
+		code: 2,
+		isDay: true,
+		precipChance: h === 16 ? 40 : 0
+	}))
+};
+
+// Every test stubs /api/weather, so CI never calls Open-Meteo.
+test.beforeEach(async ({ page }) => {
+	await page.route('**/api/weather', (route) => route.fulfill({ json: weather }));
+});
+
 test('shows the Dashboard without scrolling', async ({ page }) => {
 	await page.goto('/');
 
@@ -60,28 +78,13 @@ for (const { locale, at, shown } of [
 test('shows the current temperature and next 4 hours in the Weather region and still fits the viewport', async ({
 	page
 }) => {
-	await page.route('**/api/weather', (route) =>
-		route.fulfill({
-			json: {
-				current: { temp: 62, feelsLike: 58, code: 2, isDay: true },
-				today: { high: 69, low: 49, precipChance: 35 },
-				hours: [15, 16, 17, 18].map((h) => ({
-					time: new Date(2026, 10, 28, h).toISOString(),
-					temp: 60 + h,
-					code: 2,
-					isDay: true,
-					precipChance: h === 16 ? 40 : 0
-				}))
-			}
-		})
-	);
 	await page.goto('/');
 
-	const weather = page.getByRole('region', { name: 'Weather' });
-	await expect(weather).toContainText('62°');
-	await expect(weather.getByTestId('hour')).toHaveCount(4);
-	await expect(weather.getByTestId('hour').first()).toContainText('75°');
-	await expect(weather.getByTestId('hour-rain').nth(1)).toHaveText('40%');
+	const region = page.getByRole('region', { name: 'Weather' });
+	await expect(region).toContainText('62°');
+	await expect(region.getByTestId('hour')).toHaveCount(4);
+	await expect(region.getByTestId('hour').first()).toContainText('75°');
+	await expect(region.getByTestId('hour-rain').nth(1)).toHaveText('40%');
 
 	const overflow = await page.evaluate(() => ({
 		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
