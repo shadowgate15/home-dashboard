@@ -8,40 +8,19 @@ const validate = (name: 'ICLOUD_USERNAME' | 'ICLOUD_APP_PASSWORD', value: string
 afterEach(() => vi.unstubAllEnvs());
 
 describe('iCloud account env vars', () => {
-	it('accept neither being set', () => {
-		vi.stubEnv('ICLOUD_USERNAME', undefined);
-		vi.stubEnv('ICLOUD_APP_PASSWORD', undefined);
+	it('treat unset and empty strings as unset', () => {
 		expect(validate('ICLOUD_USERNAME', undefined)).toEqual({ value: undefined });
-		expect(validate('ICLOUD_APP_PASSWORD', undefined)).toEqual({ value: undefined });
-	});
-
-	it('treat empty strings as unset', () => {
-		vi.stubEnv('ICLOUD_USERNAME', '');
-		vi.stubEnv('ICLOUD_APP_PASSWORD', '');
-		expect(validate('ICLOUD_USERNAME', '')).toEqual({ value: undefined });
 		expect(validate('ICLOUD_APP_PASSWORD', '')).toEqual({ value: undefined });
 	});
 
-	it('accept both being set', () => {
-		vi.stubEnv('ICLOUD_USERNAME', 'me@icloud.com');
-		vi.stubEnv('ICLOUD_APP_PASSWORD', 'abcd-efgh-ijkl-mnop');
+	// SvelteKit validates against the env Vite loaded from `.env`, which never reaches
+	// process.env, so a schema must not look there for its partner.
+	it('accept a value whatever process.env holds', () => {
+		vi.stubEnv('ICLOUD_USERNAME', undefined);
+		vi.stubEnv('ICLOUD_APP_PASSWORD', undefined);
 		expect(validate('ICLOUD_USERNAME', 'me@icloud.com')).toEqual({ value: 'me@icloud.com' });
 		expect(validate('ICLOUD_APP_PASSWORD', 'abcd-efgh-ijkl-mnop')).toEqual({
 			value: 'abcd-efgh-ijkl-mnop'
 		});
-	});
-
-	it('reject only the username being set', () => {
-		vi.stubEnv('ICLOUD_USERNAME', 'me@icloud.com');
-		vi.stubEnv('ICLOUD_APP_PASSWORD', undefined);
-		expect(validate('ICLOUD_USERNAME', 'me@icloud.com')).toHaveProperty('issues');
-		expect(validate('ICLOUD_APP_PASSWORD', undefined)).toHaveProperty('issues');
-	});
-
-	it('reject only the app password being set', () => {
-		vi.stubEnv('ICLOUD_USERNAME', undefined);
-		vi.stubEnv('ICLOUD_APP_PASSWORD', 'abcd-efgh-ijkl-mnop');
-		expect(validate('ICLOUD_USERNAME', undefined)).toHaveProperty('issues');
-		expect(validate('ICLOUD_APP_PASSWORD', 'abcd-efgh-ijkl-mnop')).toHaveProperty('issues');
 	});
 });

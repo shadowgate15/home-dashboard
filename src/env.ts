@@ -11,16 +11,9 @@ function coordinate(name: string, min: number, max: number) {
 	};
 }
 
-// Optional as a pair: each schema sees only its own value, so it reads its partner from the
-// environment and rejects exactly one being set.
-function icloudCredential(name: string, partner: string) {
-	return (value: string | undefined) => {
-		const set = (v: string | undefined) => !!v?.trim();
-		if (set(value) !== set(process.env[partner])) {
-			throw new Error(`${name} and ${partner} must both be set, or both be left unset`);
-		}
-		return set(value) ? value : undefined;
-	};
+// Optional; `icloudAccount` checks at startup that the two are set together.
+function optional(value: string | undefined) {
+	return value?.trim() ? value : undefined;
 }
 
 export const variables = defineEnvVars({
@@ -49,11 +42,11 @@ export const variables = defineEnvVars({
 	ICLOUD_USERNAME: {
 		description:
 			'Apple ID for the Calendar Panel (iCloud over CalDAV). Optional, but set together with ICLOUD_APP_PASSWORD.',
-		schema: icloudCredential('ICLOUD_USERNAME', 'ICLOUD_APP_PASSWORD')
+		schema: optional
 	},
 	ICLOUD_APP_PASSWORD: {
 		description:
 			'App-specific password for that Apple ID (not the real password). Optional, but set together with ICLOUD_USERNAME.',
-		schema: icloudCredential('ICLOUD_APP_PASSWORD', 'ICLOUD_USERNAME')
+		schema: optional
 	}
 });
