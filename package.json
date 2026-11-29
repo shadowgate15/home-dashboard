@@ -69,6 +69,7 @@
 		"vitest-browser-svelte": "^3.1.0"
 	},
 	"dependencies": {
+		"@fontsource-variable/ibm-plex-sans": "^5.3.0",
 		"better-sqlite3": "^13.2.0"
 	}
 }

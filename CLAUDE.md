@@ -7,12 +7,12 @@ This is a household Dashboard for one wall-mounted iPad (the Kiosk). It runs lan
 - **Touch only.** Interactive targets are at least 44×44pt. Every affordance works by tap, and none depends on hover or a keyboard. Configuration lives in env vars, not on-screen forms.
 - **One fixed viewport.** The Dashboard fits a landscape iPad viewport (about 1180×820) without scrolling. Panels sit in fixed grid slots.
 - **Glanceable.** Use large type and high contrast, dark-first, with a Night mode variant for every Panel.
-- **Long-running page.** The page stays open for days. Clean up every interval, listener and subscription. Rely on TanStack Query's polling and the Nightly reload rather than ad-hoc timers.
+- **Long-running page.** The page stays open for days. Clean up every interval, listener and subscription. Rely on TanStack Query's polling and the Nightly reload rather than ad-hoc timers. The Clock's minute-boundary timer is the only sanctioned ad-hoc timer.
 - **Target browser is iOS Safari.** Check that a web API is supported in Safari before using it.
 
 ## Adding a Panel
 
-A Panel is three pieces (ADR-0002):
+Client-only Panels such as Clock are only a component. A Panel that shows fetched data is three pieces (ADR-0002):
 
 1. `src/routes/api/<panel>/+server.ts`: fetches upstream, reads secrets via `src/env.ts`, keeps an in-memory TTL cache and returns JSON.
 2. A `@tanstack/svelte-query` query with its own `refetchInterval`.
