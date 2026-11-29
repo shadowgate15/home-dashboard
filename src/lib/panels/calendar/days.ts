@@ -1,3 +1,4 @@
+import { DAY_MS } from './constants';
 import type { AllDayEvent, CalendarEvent, TimedEvent } from './types';
 
 export type Chip = {
@@ -11,8 +12,6 @@ export type Row = {
 	continued: boolean;
 };
 export type Day = { key: string; heading: string; chips: Chip[]; rows: Row[] };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The local calendar date (`YYYY-MM-DD`) of an instant in a time zone. */
 function localDate(date: Date, timeZone?: string): string {

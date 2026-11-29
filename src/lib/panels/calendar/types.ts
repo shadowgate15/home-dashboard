@@ -1,4 +1,4 @@
-// Provider-neutral shape of /api/calendar. Later tickets add all-day events and extend CalendarInfo.
+// Provider-neutral shape of /api/calendar.
 export type CalendarInfo = {
 	id: string;
 	name: string;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import StaleIndicator, { STALE_TOP_PADDING } from '../StaleIndicator.svelte';
+	import { FALLBACK_COLOR } from './constants';
 	import { textOn } from './contrast';
 	import { groupByDay } from './days';
 	import { moreBelow } from './moreBelow';
@@ -23,9 +24,9 @@
 	});
 
 	const data = $derived(query.data?.configured ? query.data : undefined);
-	// Re-read on every render, so a refetch re-evaluates the days.
+	// Re-evaluated on each refetch (≤5 min lag), not by a timer.
 	const now = $derived.by(() => (query.dataUpdatedAt, new Date()));
-	// Today drops events that have ended. "Now" is likewise re-evaluated per render; no timer.
+	// Today drops events that have ended, as of `now`.
 	const days = $derived(
 		data &&
 			groupByDay(data.events, now, locale, timeZone).map((day, i) =>
@@ -35,7 +36,7 @@
 	const isNow = (e: { start: string; end: string }) =>
 		new Date(e.start) <= now && now < new Date(e.end);
 	const colorOf = (calendarId: string) =>
-		data?.calendars.find((c) => c.id === calendarId)?.color ?? '#808080';
+		data?.calendars.find((c) => c.id === calendarId)?.color ?? FALLBACK_COLOR;
 	// Stale: the query errored (with or without earlier data), or any Calendar is stale.
 	const isStale = $derived(query.isError || (data?.calendars.some((c) => c.stale) ?? false));
 	// The oldest time we know of among what is stale; undefined means show the icon alone.

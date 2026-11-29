@@ -2,15 +2,14 @@ import { json } from '@sveltejs/kit';
 import { createDAVClient, type DAVCalendar } from 'tsdav';
 import { ICLOUD_APP_PASSWORD, ICLOUD_USERNAME } from '$app/env/private';
 import { icloudAccount, type IcloudAccount } from '#lib/server/calendar/account.ts';
-import { CALENDAR_ALLOWLIST } from '#lib/server/calendar/allowlist.ts';
+import { CALENDAR_ALLOWLIST, type AllowlistEntry } from '#lib/server/calendar/allowlist.ts';
 import { emailOf, parseEvents } from '#lib/server/calendar/parse.ts';
 import { cached, cachedWithLastGood } from '#lib/server/ttl-cache.ts';
+import { DAY_MS, FALLBACK_COLOR } from '#lib/panels/calendar/constants.ts';
 import type { CalendarEvent, CalendarInfo, CalendarResponse } from '#lib/panels/calendar/types.ts';
 import type { RequestHandler } from './$types';
 
 const TTL_MS = 5 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const FALLBACK_COLOR = '#808080';
 
 type Client = Awaited<ReturnType<typeof createDAVClient>>;
 
@@ -64,7 +63,7 @@ type Loaded = { color: string; events: CalendarEvent[] };
 /** One allowlisted Calendar's colour and events. Throws unless exactly one event Calendar matches. */
 async function loadCalendar(
 	account: IcloudAccount,
-	entry: { name: string; color?: string },
+	entry: AllowlistEntry,
 	id: string
 ): Promise<Loaded> {
 	const matches = (await eventCalendars(account)).filter((c) => c.displayName === entry.name);

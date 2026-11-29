@@ -1,4 +1,5 @@
 import ICAL from 'ical.js';
+import { DAY_MS } from '#lib/panels/calendar/constants.ts';
 import type { CalendarEvent } from '#lib/panels/calendar/types.ts';
 
 /** Lower-cased email of a `mailto:` address or bare email; undefined for anything else. */
@@ -14,7 +15,7 @@ const isDeclinedBy = (item: ICAL.Event, owner: ReadonlySet<string>) =>
 	});
 
 const dayOffset = (at: Date, days: number) =>
-	new Date(at.getTime() + days * 86400000).toISOString().slice(0, 10);
+	new Date(at.getTime() + days * DAY_MS).toISOString().slice(0, 10);
 
 export type Window = { start: Date; end: Date };
 
