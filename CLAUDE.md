@@ -12,7 +12,7 @@ This is a household Dashboard for one wall-mounted iPad (the Kiosk). It runs lan
 
 ## Adding a Panel
 
-A Panel is three pieces (ADR-0002):
+Client-only Panels such as Clock are only a component. A Panel that shows fetched data is three pieces (ADR-0002):
 
 1. `src/routes/api/<panel>/+server.ts`: fetches upstream, reads secrets via `src/env.ts`, keeps an in-memory TTL cache and returns JSON.
 2. A `@tanstack/svelte-query` query with its own `refetchInterval`.
