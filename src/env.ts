@@ -11,6 +11,11 @@ function coordinate(name: string, min: number, max: number) {
 	};
 }
 
+// Optional; `icloudAccount` checks at startup that the two are set together.
+function optional(value: string | undefined) {
+	return value?.trim() ? value : undefined;
+}
+
 export const variables = defineEnvVars({
 	DATABASE_URL: { description: 'The database connection string.' },
 	WEATHER_LATITUDE: {
@@ -33,5 +38,15 @@ export const variables = defineEnvVars({
 		description:
 			'Seasonal theme override: "auto" (default, follows the date), "off", or a theme name such as "christmas" to force it.',
 		schema: parseSeasonalOverride
+	},
+	ICLOUD_USERNAME: {
+		description:
+			'Apple ID for the Calendar Panel (iCloud over CalDAV). Optional, but set together with ICLOUD_APP_PASSWORD.',
+		schema: optional
+	},
+	ICLOUD_APP_PASSWORD: {
+		description:
+			'App-specific password for that Apple ID (not the real password). Optional, but set together with ICLOUD_USERNAME.',
+		schema: optional
 	}
 });

@@ -6,13 +6,13 @@ The iPad acts as a **Kiosk**. It runs the app as a full-screen home-screen web a
 
 ## Features
 
-v1 shows one fixed, non-scrolling grid of **Panels**:
+v1 shows one fixed grid of **Panels**. The page itself never scrolls:
 
 | Panel    | Source                                | Interaction     |
 | -------- | ------------------------------------- | --------------- |
 | Clock    | Device time                           | —               |
 | Weather  | [Open-Meteo](https://open-meteo.com/) | —               |
-| Calendar | Read-only ICS feeds, one per person   | —               |
+| Calendar | iCloud over CalDAV, read-only         | Scroll each day |
 | Tasks    | Todoist (one project or filter)       | Tap to complete |
 
 Always-on behaviour:
@@ -64,12 +64,12 @@ All configuration comes from environment variables, which `src/env.ts` validates
 Configuration covers:
 
 - Location, used for weather
-- One ICS URL and colour per calendar
+- An optional iCloud account for the Calendar Panel (`ICLOUD_USERNAME` and an app-specific `ICLOUD_APP_PASSWORD`, set together or not at all). Without it the Panel shows "Calendar not set up".
 - The Todoist API token and project or filter
 - The Night mode schedule
 - Polling intervals
 
-Never commit secrets such as the Todoist token or the private ICS URLs.
+Never commit secrets such as the Todoist token or the iCloud app-specific password.
 
 ## Deployment
 

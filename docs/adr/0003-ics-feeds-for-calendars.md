@@ -1,7 +1,7 @@
 # 3. ICS feeds for calendars
 
 Date: 2026-11-28
-Status: Accepted
+Status: Superseded by [ADR-0006](0006-icloud-calendars-via-caldav.md)
 
 ## Context
 

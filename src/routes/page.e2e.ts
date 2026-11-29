@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1180, height: 820 } });
 
@@ -15,6 +15,15 @@ const weather = {
 	}))
 };
 
+/** The page itself never scrolls, in either direction. */
+async function expectNoPageOverflow(page: Page) {
+	const overflow = await page.evaluate(() => ({
+		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+	}));
+	expect(overflow).toEqual({ x: 0, y: 0 });
+}
+
 // Every test stubs /api/weather, so CI never calls Open-Meteo.
 test.beforeEach(async ({ page }) => {
 	await page.route('**/api/weather', (route) => route.fulfill({ json: weather }));
@@ -28,11 +37,16 @@ test('shows the Dashboard without scrolling', async ({ page }) => {
 		await expect(page.getByRole('region', { name })).toBeVisible();
 	}
 
-	const overflow = await page.evaluate(() => ({
-		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
-	}));
-	expect(overflow).toEqual({ x: 0, y: 0 });
+	await expectNoPageOverflow(page);
+});
+
+test('shows "Calendar not set up" in the Calendar region without scrolling', async ({ page }) => {
+	// No iCloud account is configured in e2e, so the real endpoint answers { configured: false }.
+	await page.goto('/');
+
+	await expect(page.getByRole('region', { name: 'Calendar' })).toContainText('Calendar not set up');
+
+	await expectNoPageOverflow(page);
 });
 
 test('shows a time in the Clock once the page has loaded', async ({ page }) => {
@@ -86,11 +100,7 @@ test('shows the current temperature and next 4 hours in the Weather region and s
 	await expect(region.getByTestId('hour').first()).toContainText('75°');
 	await expect(region.getByTestId('hour-rain').nth(1)).toHaveText('40%');
 
-	const overflow = await page.evaluate(() => ({
-		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
-	}));
-	expect(overflow).toEqual({ x: 0, y: 0 });
+	await expectNoPageOverflow(page);
 });
 
 test.describe('Seasonal theme', () => {
@@ -104,11 +114,7 @@ test.describe('Seasonal theme', () => {
 		await expect(page.locator('html')).toHaveAttribute('data-season', 'christmas');
 		expect(await themeColor(page)).toBe('#0b2117');
 
-		const overflow = await page.evaluate(() => ({
-			x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-			y: document.documentElement.scrollHeight - document.documentElement.clientHeight
-		}));
-		expect(overflow).toEqual({ x: 0, y: 0 });
+		await expectNoPageOverflow(page);
 
 		// Panel text against the themed surface composited over the canvas.
 		const ratio = await page.evaluate(() => {
@@ -158,11 +164,7 @@ test.describe('Seasonal theme', () => {
 				return el.contains(top);
 			})
 		).toBe(true);
-		const overflow = await page.evaluate(() => ({
-			x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-			y: document.documentElement.scrollHeight - document.documentElement.clientHeight
-		}));
-		expect(overflow).toEqual({ x: 0, y: 0 });
+		await expectNoPageOverflow(page);
 	});
 
 	test('shows falling snow behind the Panels on Dec 10', async ({ page }) => {
@@ -184,11 +186,7 @@ test.describe('Seasonal theme', () => {
 		expect(layer.pointerEvents).toBe('none');
 		expect(layer.snowZ).toBeLessThan(layer.mainZ);
 
-		const overflow = await page.evaluate(() => ({
-			x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-			y: document.documentElement.scrollHeight - document.documentElement.clientHeight
-		}));
-		expect(overflow).toEqual({ x: 0, y: 0 });
+		await expectNoPageOverflow(page);
 	});
 
 	test('pauses the snow under Reduce Motion', async ({ page }) => {
@@ -221,4 +219,34 @@ test.describe('Seasonal theme', () => {
 		await expect(page.getByTestId('season-background')).toHaveCount(0);
 		await expect(page.locator('[data-flake]')).toHaveCount(0);
 	});
+});
+
+test('keeps the page still when a busy day scrolls inside the Calendar Panel', async ({ page }) => {
+	const base = new Date();
+	base.setHours(23, 0, 0, 0);
+	const events = Array.from({ length: 15 }, (_, i) => ({
+		id: `e${i}`,
+		calendarId: '0',
+		title: `Busy ${i}`,
+		allDay: false,
+		start: new Date(base.getTime() + i * 60_000).toISOString(),
+		end: new Date(base.getTime() + (i + 1) * 60_000).toISOString()
+	}));
+	await page.route('**/api/calendar', (route) =>
+		route.fulfill({
+			json: {
+				configured: true,
+				calendars: [{ id: '0', name: 'Family', color: '#336699', stale: false }],
+				events
+			}
+		})
+	);
+	await page.goto('/');
+
+	const region = page.getByRole('region', { name: 'Calendar' });
+	await expect(region).toContainText(/\+\d+ more/);
+	const scroller = region.locator('[data-scroll]').first();
+	expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+	await expectNoPageOverflow(page);
 });
