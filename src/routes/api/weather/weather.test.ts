@@ -141,9 +141,9 @@ describe('GET /api/weather', () => {
 		vi.setSystemTime(new Date('2026-11-29T04:10:00Z')); // 22:10 local on the 28th
 		fetchMock.mockReturnValueOnce(json(fixture()));
 
-		const { hours } = await (await call()).json();
+		const { hours } = (await (await call()).json()) as { hours: { time: string }[] };
 
-		expect(hours.map((h: { time: string }) => h.time)).toEqual([
+		expect(hours.map((h) => h.time)).toEqual([
 			'2026-11-29T04:00:00.000Z',
 			'2026-11-29T05:00:00.000Z',
 			'2026-11-29T06:00:00.000Z',

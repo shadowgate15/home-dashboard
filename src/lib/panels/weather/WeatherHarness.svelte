@@ -2,9 +2,9 @@
 	import { QueryClientProvider, type QueryClient } from '@tanstack/svelte-query';
 	import Weather from './Weather.svelte';
 
-	let { client }: { client: QueryClient } = $props();
+	let { client, locale }: { client: QueryClient; locale?: string } = $props();
 </script>
 
 <QueryClientProvider {client}>
-	<Weather />
+	<Weather {locale} />
 </QueryClientProvider>

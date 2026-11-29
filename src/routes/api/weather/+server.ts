@@ -94,10 +94,7 @@ async function load(): Promise<Weather> {
 		'daily',
 		'temperature_2m_max,temperature_2m_min,precipitation_probability_max'
 	);
-	url.searchParams.set(
-		'hourly',
-		'temperature_2m,weather_code,is_day,precipitation_probability'
-	);
+	url.searchParams.set('hourly', 'temperature_2m,weather_code,is_day,precipitation_probability');
 	url.searchParams.set('forecast_days', '2');
 	url.searchParams.set('timezone', 'auto');
 	url.searchParams.set('temperature_unit', WEATHER_UNITS === 'metric' ? 'celsius' : 'fahrenheit');
