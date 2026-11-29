@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import StaleIndicator, { STALE_TOP_PADDING } from '../StaleIndicator.svelte';
 	import { FALLBACK_COLOR } from './constants';
 	import { textOn } from './contrast';
@@ -51,6 +52,19 @@
 		`${timeFormat.format(new Date(start))}–${timeFormat.format(new Date(end))}`;
 </script>
 
+{#snippet pill(calendarId: string, current: boolean, content: Snippet)}
+	{@const fill = colorOf(calendarId)}
+	<li
+		class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi] {current
+			? 'ring-4 ring-accent'
+			: ''}"
+		style:background-color={fill}
+		style:color={textOn(fill)}
+	>
+		{@render content()}
+	</li>
+{/snippet}
+
 <div class="relative h-full {isStale && query.data?.configured !== false ? STALE_TOP_PADDING : ''}">
 	{#if isStale && query.data?.configured !== false}
 		<StaleIndicator dataUpdatedAt={staleSince} {locale} {timeZone} />
@@ -77,26 +91,15 @@
 							>
 								<ul class="flex flex-col gap-[0.8cqi]">
 									{#each day.chips as { event, label } (event.id)}
-										{@const fill = colorOf(event.calendarId)}
-										<li
-											class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi]"
-											style:background-color={fill}
-											style:color={textOn(fill)}
-										>
+										{#snippet chip()}
 											<span class="truncate">{event.title}</span>
 											{#if label}<span class="shrink-0 tabular-nums">{label}</span>{/if}
-										</li>
+										{/snippet}
+										{@render pill(event.calendarId, false, chip)}
 									{/each}
 									{#each day.rows as { event, continued } (`${event.id}@${day.key}`)}
-										{@const fill = colorOf(event.calendarId)}
 										{@const current = i === 0 && isNow(event)}
-										<li
-											class="flex min-h-11 shrink-0 items-center gap-[2cqi] rounded-lg px-[2cqi] text-[2.6cqi] {current
-												? 'ring-4 ring-accent'
-												: ''}"
-											style:background-color={fill}
-											style:color={textOn(fill)}
-										>
+										{#snippet row()}
 											<span class="shrink-0 tabular-nums">
 												{continued
 													? `until ${timeFormat.format(new Date(event.end))}`
@@ -106,7 +109,8 @@
 											{#if current}
 												<span class="ml-auto shrink-0 font-semibold">Now</span>
 											{/if}
-										</li>
+										{/snippet}
+										{@render pill(event.calendarId, current, row)}
 									{/each}
 								</ul>
 							</div>
