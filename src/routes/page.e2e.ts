@@ -199,9 +199,22 @@ test.describe('Seasonal theme', () => {
 		await expect(page.locator('[data-flake]').first()).toHaveCSS('animation-play-state', 'paused');
 	});
 
+	test('pauses the snow while effects are paused', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+		await page.goto('/');
+
+		const flake = page.locator('[data-flake]').first();
+		await expect(flake).toHaveCSS('animation-play-state', 'running');
+		await page.evaluate(() => (document.documentElement.dataset.effectsPaused = ''));
+		await expect(flake).toHaveCSS('animation-play-state', 'paused');
+	});
+
 	test('shows the base look on Nov 28', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 10, 28, 12));
 		await page.goto('/');
+
+		// Every check below is an absence that already holds before mount, so wait for the client.
+		await expect(page.getByRole('region', { name: 'Clock' }).locator('time')).not.toBeEmpty();
 
 		await expect(page.locator('html')).not.toHaveAttribute('data-season', /.*/);
 		expect(await themeColor(page)).toBe('#0c0c0c');
