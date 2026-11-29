@@ -67,7 +67,49 @@ function ics(uid: string, summary: string, dtstart: string, dtend: string): Fake
 	};
 }
 
+const NY_TZ = [
+	'BEGIN:VTIMEZONE',
+	'TZID:America/New_York',
+	'BEGIN:STANDARD',
+	'DTSTART:19701101T020000',
+	'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
+	'TZOFFSETFROM:-0400',
+	'TZOFFSETTO:-0500',
+	'TZNAME:EST',
+	'END:STANDARD',
+	'BEGIN:DAYLIGHT',
+	'DTSTART:19700308T020000',
+	'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
+	'TZOFFSETFROM:-0500',
+	'TZOFFSETTO:-0400',
+	'TZNAME:EDT',
+	'END:DAYLIGHT',
+	'END:VTIMEZONE'
+];
+
+/** A raw ICS object: VTIMEZONE plus the given VEVENT line groups. */
+const object = (uid: string, ...vevents: string[][]): FakeObject => ({
+	url: `https://caldav.example/obj/${uid}.ics`,
+	data: [
+		'BEGIN:VCALENDAR',
+		'VERSION:2.0',
+		'PRODID:-//test//EN',
+		...NY_TZ,
+		...vevents.flatMap((v) => ['BEGIN:VEVENT', ...v, 'END:VEVENT']),
+		'END:VCALENDAR'
+	].join('\r\n')
+});
+
+const withEvents = async (...objects: FakeObject[]) => {
+	await load([{ name: 'Family' }]);
+	fetchCalendars.mockResolvedValue([cal('Family')]);
+	fetchCalendarObjects.mockResolvedValue(objects);
+	return callJson();
+};
+
 beforeEach(() => {
+	// Instants must be right whatever the server's own zone.
+	process.env.TZ = 'UTC';
 	vi.useFakeTimers();
 	// Sunday 29 Nov 2026, 15:00 UTC.
 	vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
@@ -209,5 +251,180 @@ describe('GET /api/calendar', () => {
 		await call();
 		expect(fetchCalendars).toHaveBeenCalledTimes(2);
 		expect(fetchCalendarObjects).toHaveBeenCalledTimes(2);
+	});
+
+	describe('recurring events', () => {
+		// Window is Sat 28 Nov 15:00Z to Thu 3 Dec 15:00Z; the server runs in UTC.
+		const practice = [
+			'UID:practice',
+			'SUMMARY:Practice',
+			'DTSTART;TZID=America/New_York:20261102T090000',
+			'DTEND;TZID=America/New_York:20261102T100000',
+			'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,TH'
+		];
+
+		it('expands a weekly event into in-window occurrences, honouring EXDATE, in the right instants', async () => {
+			const body = await withEvents(
+				object('practice', [...practice, 'EXDATE;TZID=America/New_York:20261202T090000'])
+			);
+
+			expect(body.events.map((e) => [e.title, e.start, e.end])).toEqual([
+				['Practice', '2026-11-30T14:00:00.000Z', '2026-11-30T15:00:00.000Z'],
+				['Practice', '2026-12-03T14:00:00.000Z', '2026-12-03T15:00:00.000Z']
+			]);
+			expect(new Set(body.events.map((e) => e.id)).size).toBe(2);
+		});
+
+		it('applies a moved, retitled override by RECURRENCE-ID', async () => {
+			const body = await withEvents(
+				object('practice', practice, [
+					'UID:practice',
+					'SUMMARY:Practice (game day)',
+					'RECURRENCE-ID;TZID=America/New_York:20261202T090000',
+					'DTSTART;TZID=America/New_York:20261202T180000',
+					'DTEND;TZID=America/New_York:20261202T193000'
+				])
+			);
+
+			expect(body.events.map((e) => [e.title, e.start, e.end])).toEqual([
+				['Practice', '2026-11-30T14:00:00.000Z', '2026-11-30T15:00:00.000Z'],
+				['Practice (game day)', '2026-12-02T23:00:00.000Z', '2026-12-03T00:30:00.000Z'],
+				['Practice', '2026-12-03T14:00:00.000Z', '2026-12-03T15:00:00.000Z']
+			]);
+		});
+	});
+
+	describe('attendance and titles', () => {
+		const meeting = (uid: string, ...extra: string[]) => [
+			`UID:${uid}`,
+			'DTSTART:20261130T140000Z',
+			'DTEND:20261130T150000Z',
+			...extra
+		];
+
+		it('leaves out events the account owner declined and keeps tentative ones', async () => {
+			const body = await withEvents(
+				object(
+					'a',
+					meeting(
+						'declined',
+						'SUMMARY:Declined',
+						'ATTENDEE;PARTSTAT=ACCEPTED:mailto:other@example.com',
+						'ATTENDEE;PARTSTAT=DECLINED:mailto:Me@Example.com'
+					)
+				),
+				object(
+					'b',
+					meeting(
+						'tentative',
+						'SUMMARY:Tentative',
+						'ATTENDEE;PARTSTAT=TENTATIVE:mailto:me@example.com'
+					)
+				),
+				object(
+					'c',
+					meeting(
+						'others-declined',
+						'SUMMARY:Other declined',
+						'ATTENDEE;PARTSTAT=DECLINED:mailto:other@example.com'
+					)
+				)
+			);
+
+			expect(body.events.map((e) => e.title).sort()).toEqual(['Other declined', 'Tentative']);
+		});
+
+		it('titles an event with no summary "(No title)"', async () => {
+			const body = await withEvents(object('n', meeting('untitled')));
+
+			expect(body.events.map((e) => e.title)).toEqual(['(No title)']);
+		});
+	});
+
+	describe('Stale', () => {
+		const setup = async () => {
+			await load([{ name: 'Family' }, { name: 'Work' }]);
+			fetchCalendars.mockResolvedValue([cal('Family'), cal('Work')]);
+			fetchCalendarObjects.mockImplementation(({ calendar }) =>
+				Promise.resolve(
+					calendar.displayName === 'Family'
+						? [ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')]
+						: [ics('w1', 'Standup', '20261130T160000Z', '20261130T163000Z')]
+				)
+			);
+		};
+
+		it("serves a failed Calendar's last good events as stale with asOf while others stay fresh", async () => {
+			await setup();
+			await call();
+			vi.advanceTimersByTime(TTL + 1000);
+			fetchCalendarObjects.mockImplementation(({ calendar }) =>
+				calendar.displayName === 'Family'
+					? Promise.reject(new Error('boom'))
+					: Promise.resolve([ics('w2', 'Retro', '20261130T170000Z', '20261130T173000Z')])
+			);
+
+			const body = await callJson();
+
+			expect(body.calendars[0]).toMatchObject({
+				name: 'Family',
+				stale: true,
+				asOf: '2026-11-29T15:00:00.000Z'
+			});
+			expect(body.calendars[1].stale).toBe(false);
+			expect(body.calendars[1].asOf).toBeUndefined();
+			expect(body.events.map((e) => e.title).sort()).toEqual(['Dentist', 'Retro']);
+		});
+
+		it('serves last good events when the Calendar list itself fails', async () => {
+			await setup();
+			await call();
+			vi.advanceTimersByTime(TTL + 1000);
+			fetchCalendars.mockRejectedValue(new Error('down'));
+
+			const res = await call();
+			const body = (await res.json()) as Configured;
+
+			expect(res.status).toBe(200);
+			expect(body.calendars.every((c) => c.stale)).toBe(true);
+			expect(body.events).toHaveLength(2);
+		});
+
+		it('returns a never-loaded Calendar as stale with no events', async () => {
+			await load([{ name: 'Gone' }, { name: 'Family' }]);
+			fetchCalendars.mockResolvedValue([cal('Family')]);
+			fetchCalendarObjects.mockResolvedValue([
+				ics('f1', 'Dentist', '20261130T140000Z', '20261130T150000Z')
+			]);
+
+			const body = await callJson();
+
+			expect(body.calendars[0]).toMatchObject({ name: 'Gone', stale: true });
+			expect(body.calendars[0].asOf).toBeUndefined();
+			expect(body.calendars[1].stale).toBe(false);
+			expect(body.events).toHaveLength(1);
+		});
+
+		it('recovers: a Calendar that succeeds again is no longer stale', async () => {
+			await setup();
+			await call();
+			vi.advanceTimersByTime(TTL + 1000);
+			fetchCalendars.mockRejectedValueOnce(new Error('down'));
+			expect((await callJson()).calendars[0].stale).toBe(true);
+
+			const body = await callJson();
+
+			expect(body.calendars.every((c) => !c.stale)).toBe(true);
+		});
+
+		it('returns 502 only when no allowlisted Calendar has any data', async () => {
+			await load([{ name: 'Family' }, { name: 'Work' }]);
+			fetchCalendars.mockRejectedValue(new Error('down'));
+
+			const res = await call();
+
+			expect(res.status).toBe(502);
+			expect(await res.json()).toEqual({ error: 'Calendar is unavailable' });
+		});
 	});
 });

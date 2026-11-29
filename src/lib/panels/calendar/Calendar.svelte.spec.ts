@@ -1,3 +1,4 @@
+import '../../../routes/layout.css';
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -164,6 +165,183 @@ describe('Calendar Panel agenda', () => {
 		const light = getComputedStyle(page.getByText('Day thing').element().closest('li')!);
 		expect(light.backgroundColor).toBe('rgb(255, 238, 136)');
 		expect(light.color).toBe('rgb(0, 0, 0)');
+	});
+});
+
+describe('Calendar Panel "Now" and finished events', () => {
+	beforeEach(() => {
+		// Sun 29 Nov 2026, 10:00 in Chicago. Only Date is faked so the query still runs.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-29T16:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const props = { locale: 'en-US', timeZone: 'America/Chicago' };
+	const rowOf = (title: string) => page.getByText(title).element().closest('li')!;
+
+	it('rings the in-progress event in the accent and labels it "Now"', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Standup', '2026-11-29T15:30:00.000Z', '2026-11-29T16:30:00.000Z')]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Standup')).toBeVisible();
+		const row = rowOf('Standup');
+		expect(row.textContent).toContain('Now');
+		const accent = getComputedStyle(document.documentElement)
+			.getPropertyValue('--color-accent')
+			.trim();
+		const probe = document.createElement('div');
+		probe.style.color = accent;
+		document.body.append(probe);
+		const accentRgb = getComputedStyle(probe).color;
+		probe.remove();
+		expect(getComputedStyle(row).boxShadow).toContain(accentRgb);
+	});
+
+	it('hides timed events that have already ended', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[
+					ev('a', 'Breakfast', '2026-11-29T14:00:00.000Z', '2026-11-29T15:00:00.000Z'),
+					ev('b', 'Later', '2026-11-29T20:00:00.000Z', '2026-11-29T21:00:00.000Z')
+				]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Later')).toBeVisible();
+		expect(page.getByText('Breakfast').query()).toBeNull();
+	});
+
+	it('shows a future event plainly, with no label or ring', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Later', '2026-11-29T20:00:00.000Z', '2026-11-29T21:00:00.000Z')]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Later')).toBeVisible();
+		const row = rowOf('Later');
+		expect(row.textContent).not.toContain('Now');
+		expect(getComputedStyle(row).boxShadow).toBe('none');
+	});
+
+	it('does not hide an ended event on a later day', async () => {
+		renderPanel(
+			configured(
+				[info('0', 'Family', '#112233')],
+				[ev('a', 'Tomorrow thing', '2026-11-30T15:00:00.000Z', '2026-11-30T16:00:00.000Z')]
+			),
+			props
+		);
+
+		await expect.element(page.getByText('Tomorrow thing')).toBeVisible();
+	});
+});
+
+describe('Calendar Panel Stale', () => {
+	const opts = { locale: 'en-US', timeZone: 'America/Chicago' };
+	const stale = (c: Element) => c.querySelector('[data-testid="stale-indicator"]');
+	const asOfText = (c: Element) => stale(c)!.textContent.replace(/\s+/g, ' ').trim();
+	const refetch = (client: QueryClient) => client.refetchQueries({ queryKey: ['calendar'] });
+	const failure = () => Promise.resolve(new Response('nope', { status: 502 }));
+	const staleInfo = (id: string, asOf?: string) => ({
+		...info(id, `Cal ${id}`, '#112233'),
+		stale: true,
+		asOf
+	});
+
+	beforeEach(() => {
+		// 09:00 in Chicago. Only Date is faked so the query still runs.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const dentist = ev('a', 'Dentist', '2026-11-29T16:00:00.000Z', '2026-11-29T17:00:00.000Z');
+
+	it('keeps the events and shows "as of" when a refetch errors while holding data', async () => {
+		const { client, screen } = renderPanel(
+			configured([info('0', 'Family', '#112233')], [dentist]),
+			opts
+		);
+		const container = (await screen).container;
+		await expect.element(page.getByText('Dentist')).toBeVisible();
+		expect(stale(container)).toBeNull();
+
+		fetchMock.mockReturnValue(failure());
+		await refetch(client);
+
+		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+		await expect.element(page.getByText('Dentist')).toBeVisible();
+		expect(asOfText(container)).toBe('as of 9:00 AM');
+		expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
+	});
+
+	it('is Stale when a Calendar is stale, with the oldest "as of" among stale Calendars', async () => {
+		const { screen } = renderPanel(
+			configured(
+				[
+					info('0', 'Fresh', '#112233'),
+					staleInfo('1', '2026-11-29T14:30:00.000Z'),
+					staleInfo('2', '2026-11-29T14:05:00.000Z')
+				],
+				[dentist]
+			),
+			opts
+		);
+		const container = (await screen).container;
+
+		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+		await expect.element(page.getByText('Dentist')).toBeVisible();
+		expect(asOfText(container)).toBe('as of 8:05 AM');
+	});
+
+	it('shows only the icon for a stale Calendar that never loaded', async () => {
+		const { screen } = renderPanel(
+			configured([info('0', 'Fresh', '#112233'), staleInfo('1')], [dentist]),
+			opts
+		);
+		const container = (await screen).container;
+
+		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+		expect(asOfText(container)).toBe('');
+		expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
+	});
+
+	it('shows only the Stale icon on a quiet surface when the first fetch fails', async () => {
+		const { screen } = renderPanel(failure(), opts);
+		const container = (await screen).container;
+
+		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+		expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
+		expect(container.textContent?.trim()).toBe('');
+	});
+
+	it('drops the indicator once the Calendars succeed again', async () => {
+		const { client, screen } = renderPanel(
+			configured([staleInfo('0', '2026-11-29T14:05:00.000Z')], [dentist]),
+			opts
+		);
+		const container = (await screen).container;
+		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+
+		fetchMock.mockReturnValue(configured([info('0', 'Family', '#112233')], [dentist]));
+		await refetch(client);
+
+		await vi.waitFor(() => expect(stale(container)).toBeNull());
+		await expect.element(page.getByText('Dentist')).toBeVisible();
 	});
 });
 
