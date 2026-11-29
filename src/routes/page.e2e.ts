@@ -56,3 +56,25 @@ for (const { locale, at, shown } of [
 		});
 	});
 }
+
+test('shows the current temperature in the Weather region and still fits the viewport', async ({
+	page
+}) => {
+	await page.route('**/api/weather', (route) =>
+		route.fulfill({
+			json: {
+				current: { temp: 62, feelsLike: 58, code: 2, isDay: true },
+				today: { high: 69, low: 49, precipChance: 35 }
+			}
+		})
+	);
+	await page.goto('/');
+
+	await expect(page.getByRole('region', { name: 'Weather' })).toContainText('62°');
+
+	const overflow = await page.evaluate(() => ({
+		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+	}));
+	expect(overflow).toEqual({ x: 0, y: 0 });
+});
