@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import { resolveSeasonalTheme } from '#lib/seasons/seasons.ts';
+	import Snow from '#lib/seasons/Snow.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -36,6 +37,10 @@
 	<meta name="theme-color" content={theme?.canvas ?? BASE_CANVAS} />
 	<link rel="icon" href={favicon} />
 </svelte:head>
+
+{#if theme?.effect?.type === 'snow'}
+	<Snow count={theme.effect.count} size={theme.effect.size} speed={theme.effect.speed} />
+{/if}
 
 <QueryClientProvider client={queryClient}>
 	{@render children()}
