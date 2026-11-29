@@ -36,10 +36,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function renderPanel(response: Promise<Response>, locale?: string) {
+function renderPanel(response: Promise<Response>, locale?: string, timeZone?: string) {
 	fetchMock.mockReturnValue(response);
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(WeatherHarness, { client, locale });
+	return render(WeatherHarness, { client, locale, timeZone });
 }
 
 const ok = (data: Body) => Promise.resolve(Response.json(data));
@@ -122,6 +122,26 @@ describe('Weather Panel', () => {
 			});
 		}
 
+		for (const { timeZone, labels } of [
+			{ timeZone: 'America/New_York', labels: ['3 PM', '4 PM', '5 PM', '6 PM'] },
+			{ timeZone: 'Europe/London', labels: ['8 PM', '9 PM', '10 PM', '11 PM'] }
+		]) {
+			it(`labels the same instants as their hours in ${timeZone}`, async () => {
+				const b = body();
+				b.hours = [20, 21, 22, 23].map((h) => ({
+					...hourAt(0),
+					time: new Date(Date.UTC(2026, 10, 28, h)).toISOString()
+				}));
+				const screen = await renderPanel(ok(b), 'en-US', timeZone);
+
+				await expect.poll(() => strip(screen.container).length).toBe(4);
+				const shown = strip(screen.container).map((el) =>
+					norm(el.querySelector('time')!.textContent)
+				);
+				expect(shown).toEqual(labels);
+			});
+		}
+
 		it('shows the chance of rain at 20% or more and hides it below', async () => {
 			const b = body();
 			b.hours = [
@@ -146,10 +166,10 @@ describe('Weather Panel', () => {
 			container.querySelector('[data-testid="stale-indicator"]');
 		const refetch = (client: QueryClient) => client.refetchQueries({ queryKey: ['weather'] });
 
-		async function loaded() {
+		async function loaded(locale?: string) {
 			fetchMock.mockReturnValue(ok(body()));
 			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-			const screen = await render(WeatherHarness, { client });
+			const screen = await render(WeatherHarness, { client, locale });
 			await expect.element(text('62°')).toBeVisible();
 			return { client, container: screen.container };
 		}
@@ -166,6 +186,21 @@ describe('Weather Panel', () => {
 			expect(stale(container)!.textContent).toMatch(/as of \d{1,2}:\d{2}/);
 			expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
 		});
+
+		for (const { locale, asOf } of [
+			{ locale: 'en-US', asOf: /^as of \d{1,2}:\d{2}\s[AP]M$/ },
+			{ locale: 'en-GB', asOf: /^as of \d{2}:\d{2}$/ }
+		]) {
+			it(`formats the "as of" time for ${locale}`, async () => {
+				const { client, container } = await loaded(locale);
+
+				fetchMock.mockReturnValue(failure());
+				await refetch(client);
+
+				await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+				expect(stale(container)!.textContent.replace(/\s+/g, ' ').trim()).toMatch(asOf);
+			});
+		}
 
 		it('shifts the top block below the indicator only while Stale', async () => {
 			const { client, container } = await loaded();

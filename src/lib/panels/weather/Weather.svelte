@@ -4,12 +4,13 @@
 	import { describeCondition } from './conditions';
 	import { createWeatherQuery } from './query';
 
-	let { locale }: { locale?: string } = $props();
+	// Both default to the Kiosk's own; tests pass them to pin the output.
+	let { locale, timeZone }: { locale?: string; timeZone?: string } = $props();
 
 	const RAIN_SHOWN_AT = 20;
 
 	const query = createWeatherQuery();
-	const hourFormat = $derived(new Intl.DateTimeFormat(locale, { hour: 'numeric' }));
+	const hourFormat = $derived(new Intl.DateTimeFormat(locale, { hour: 'numeric', timeZone }));
 
 	const data = $derived(query.data);
 	const isStale = $derived(query.isError && !!data);
@@ -22,7 +23,7 @@
 		: 'pt-[4cqi]'}"
 >
 	{#if query.isError}
-		<StaleIndicator dataUpdatedAt={data ? query.dataUpdatedAt : undefined} />
+		<StaleIndicator dataUpdatedAt={data ? query.dataUpdatedAt : undefined} {locale} {timeZone} />
 	{/if}
 	{#if data && condition}
 		{@const Icon = condition.icon}

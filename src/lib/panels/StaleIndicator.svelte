@@ -2,13 +2,19 @@
 	import RefreshCwOff from '@lucide/svelte/icons/refresh-cw-off';
 
 	// dataUpdatedAt is the query's timestamp; omit it when the Panel has no data.
-	let { dataUpdatedAt }: { dataUpdatedAt?: number } = $props();
+	// Pass the Panel's locale and timeZone so "as of" matches the Panel's own times.
+	let {
+		dataUpdatedAt,
+		locale,
+		timeZone
+	}: { dataUpdatedAt?: number; locale?: string; timeZone?: string } = $props();
 
 	const asOf = $derived(
 		dataUpdatedAt
-			? new Date(dataUpdatedAt).toLocaleTimeString(undefined, {
+			? new Date(dataUpdatedAt).toLocaleTimeString(locale, {
 					hour: 'numeric',
-					minute: '2-digit'
+					minute: '2-digit',
+					timeZone
 				})
 			: undefined
 	);
