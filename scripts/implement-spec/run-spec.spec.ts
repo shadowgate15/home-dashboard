@@ -907,7 +907,7 @@ describe('runSpec', () => {
 
 		it('runs both middle tickets of a diamond at once, and the last only after both merge', async () => {
 			const { events, run } = timed((session) =>
-				session.role === 'implementer' && ticketOf(session) === 3 ? 20 : 1
+				session.role === 'implementer' && ticketOf(session) === 3 ? 250 : 1
 			);
 			const { ports } = portsFor(
 				[
