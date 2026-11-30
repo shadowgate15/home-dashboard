@@ -48,5 +48,10 @@ export const variables = defineEnvVars({
 		description:
 			'App-specific password for that Apple ID (not the real password). Optional, but set together with ICLOUD_USERNAME.',
 		schema: optional
+	},
+	TODOIST_API_TOKEN: {
+		description:
+			'Personal API token (Todoist → Settings → Integrations → Developer) for an account that owns or collaborates on the Dashboard project.',
+		schema: optional
 	}
 });
