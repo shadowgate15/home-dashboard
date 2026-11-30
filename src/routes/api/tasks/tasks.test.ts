@@ -24,7 +24,7 @@ const page = (results: unknown[], next_cursor: string | null = null) =>
 function todoist(opts: {
 	projects?: { id: string; name: string }[];
 	taskPages?: Record<string, Response>;
-	sections?: { id: string; name: string }[];
+	sections?: { id: string; name: string; section_order?: number }[];
 }) {
 	fetchMock.mockImplementation((url) => {
 		const u = new URL(url);
@@ -42,10 +42,19 @@ function todoist(opts: {
 	});
 }
 
-const task = (id: string, content: string, section_id: string | null = null) => ({
+const task = (
+	id: string,
+	content: string,
+	section_id: string | null = null,
+	extra: { parent_id?: string; child_order?: number; order_key?: string | null } = {}
+) => ({
 	id,
 	content,
-	section_id
+	section_id,
+	parent_id: null,
+	child_order: 0,
+	order_key: null,
+	...extra
 });
 
 beforeEach(() => {
@@ -90,8 +99,8 @@ describe('GET /api/tasks', () => {
 
 		expect(await callJson()).toEqual({
 			configured: true,
-			sections: [{ id: 's1', name: 'Today' }],
-			tasks: [{ id: 't1', content: 'Buy milk' }]
+			sections: [],
+			tasks: [{ id: 't1', content: 'Buy milk', depth: 0, sectionId: null, parentId: null }]
 		});
 		const taskCall = fetchMock.mock.calls.find(([u]) => new URL(u).pathname.endsWith('/tasks'))!;
 		expect(new URL(taskCall[0]).searchParams.get('project_id')).toBe('p9');
@@ -101,11 +110,151 @@ describe('GET /api/tasks', () => {
 
 	it('keeps the Section a Task sits in', async () => {
 		await load();
-		todoist({ taskPages: { '': page([task('t1', 'A', 's1')]) } });
+		todoist({
+			sections: [{ id: 's1', name: 'S', section_order: 1 }],
+			taskPages: { '': page([task('t1', 'A', 's1')]) }
+		});
 
 		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
-			{ id: 't1', content: 'A', sectionId: 's1' }
+			{ id: 't1', content: 'A', depth: 0, sectionId: 's1', parentId: null }
 		]);
+	});
+
+	describe('display order', () => {
+		const ids = async () =>
+			((await callJson()) as { tasks: { id: string }[] }).tasks.map((t) => t.id);
+
+		it('puts Tasks outside any Section first, then each Section in section_order', async () => {
+			await load();
+			todoist({
+				sections: [
+					{ id: 's2', name: 'Later', section_order: 2 },
+					{ id: 's1', name: 'Soon', section_order: 1 }
+				],
+				taskPages: {
+					'': page([task('b', 'B', 's2'), task('a', 'A', 's1'), task('loose', 'Loose')])
+				}
+			});
+
+			expect(await ids()).toEqual(['loose', 'a', 'b']);
+			expect(((await callJson()) as { sections: unknown[] }).sections).toEqual([
+				{ id: 's1', name: 'Soon' },
+				{ id: 's2', name: 'Later' }
+			]);
+		});
+
+		it('sorts siblings by order_key, falling back to child_order', async () => {
+			await load();
+			todoist({
+				taskPages: {
+					'': page([
+						task('k3', 'K3', null, { order_key: 'c' }),
+						task('k1', 'K1', null, { order_key: 'a' }),
+						task('k2', 'K2', null, { order_key: 'b' }),
+						task('o2', 'O2', null, { order_key: null, child_order: 2 }),
+						task('o1', 'O1', null, { order_key: null, child_order: 1 })
+					])
+				}
+			});
+
+			// Without order_key on both sides the pair is compared by child_order, so the
+			// keyless Tasks (child_order 1, 2) sit among the keyed ones (child_order 0).
+			const order = await ids();
+			expect(order.indexOf('k1')).toBeLessThan(order.indexOf('k2'));
+			expect(order.indexOf('k2')).toBeLessThan(order.indexOf('k3'));
+			expect(order.indexOf('o1')).toBeLessThan(order.indexOf('o2'));
+		});
+
+		it('orders by child_order when no Task has an order_key', async () => {
+			await load();
+			todoist({
+				taskPages: {
+					'': page([
+						task('c', 'C', null, { child_order: 3 }),
+						task('a', 'A', null, { child_order: 1 }),
+						task('b', 'B', null, { child_order: 2 })
+					])
+				}
+			});
+
+			expect(await ids()).toEqual(['a', 'b', 'c']);
+		});
+
+		it('puts subtasks directly under their parent, depth-first, at three or more levels', async () => {
+			await load();
+			todoist({
+				taskPages: {
+					'': page([
+						task('g2', 'Great-grandchild', null, { parent_id: 'g1', child_order: 1 }),
+						task('top2', 'Top 2', null, { child_order: 2 }),
+						task('c2', 'Child 2', null, { parent_id: 'top1', child_order: 2 }),
+						task('g1', 'Grandchild', null, { parent_id: 'c1', child_order: 1 }),
+						task('top1', 'Top 1', null, { child_order: 1 }),
+						task('c1', 'Child 1', null, { parent_id: 'top1', child_order: 1 })
+					])
+				}
+			});
+
+			const body = (await callJson()) as {
+				tasks: { id: string; depth: number; parentId: string | null }[];
+			};
+			expect(body.tasks.map((t) => [t.id, t.depth, t.parentId])).toEqual([
+				['top1', 0, null],
+				['c1', 1, 'top1'],
+				['g1', 2, 'c1'],
+				['g2', 3, 'g1'],
+				['c2', 1, 'top1'],
+				['top2', 0, null]
+			]);
+		});
+
+		it('places a subtask under its parent, even when its own section_id differs', async () => {
+			await load();
+			todoist({
+				sections: [{ id: 's1', name: 'S', section_order: 1 }],
+				taskPages: {
+					'': page([task('p', 'Parent', 's1'), task('c', 'Child', null, { parent_id: 'p' })])
+				}
+			});
+
+			const body = (await callJson()) as { tasks: { id: string; sectionId: string | null }[] };
+			expect(body.tasks.map((t) => [t.id, t.sectionId])).toEqual([
+				['p', 's1'],
+				['c', 's1']
+			]);
+		});
+
+		it('keeps a Task whose parent is not in the list, as top level', async () => {
+			await load();
+			todoist({ taskPages: { '': page([task('o', 'Orphan', null, { parent_id: 'gone' })]) } });
+
+			const body = (await callJson()) as { tasks: { id: string; depth: number }[] };
+			expect(body.tasks).toMatchObject([{ id: 'o', depth: 0 }]);
+		});
+
+		it('shows a Task in a Section Todoist did not list outside any Section, not dropped', async () => {
+			await load();
+			todoist({ taskPages: { '': page([task('t', 'T', 'unknown')]) } });
+
+			expect(((await callJson()) as { tasks: unknown[] }).tasks).toMatchObject([
+				{ id: 't', sectionId: null }
+			]);
+		});
+
+		it('yields no header for a Section with no open Tasks', async () => {
+			await load();
+			todoist({
+				sections: [
+					{ id: 'empty', name: 'Empty', section_order: 1 },
+					{ id: 's2', name: 'Full', section_order: 2 }
+				],
+				taskPages: { '': page([task('a', 'A', 's2')]) }
+			});
+
+			expect(((await callJson()) as { sections: unknown[] }).sections).toEqual([
+				{ id: 's2', name: 'Full' }
+			]);
+		});
 	});
 
 	it('follows next_cursor through every page of Tasks', async () => {

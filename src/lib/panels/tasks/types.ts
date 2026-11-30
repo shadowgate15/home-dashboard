@@ -2,8 +2,11 @@
 export type TaskRow = {
 	id: string;
 	content: string;
-	/** The Section the Task sits in; absent for a Task outside any Section. */
-	sectionId?: string;
+	/** Nesting level: 0 for a top-level Task, 1 for its subtasks, and so on. */
+	depth: number;
+	/** The Section the Task sits in (a subtask shares its parent's); null outside any Section. */
+	sectionId: string | null;
+	parentId: string | null;
 };
 
 export type TasksResponse =
