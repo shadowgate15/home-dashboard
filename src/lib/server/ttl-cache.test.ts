@@ -75,6 +75,16 @@ describe('invalidate', () => {
 		expect(await cached(b, TTL, loadB)).toBe('b1');
 		expect(loadB).toHaveBeenCalledTimes(1);
 	});
+	it('does not store a load that was in flight when the key was invalidated', async () => {
+		const key = freshKey();
+		let finish!: (v: string) => void;
+		const slow = cached(key, TTL, () => new Promise<string>((r) => (finish = r)));
+		invalidate(key);
+		finish('old');
+		expect(await slow).toBe('old');
+
+		expect(await cached(key, TTL, () => Promise.resolve('fresh'))).toBe('fresh');
+	});
 });
 
 describe('cachedWithLastGood', () => {
