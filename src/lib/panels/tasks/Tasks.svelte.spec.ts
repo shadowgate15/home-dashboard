@@ -39,7 +39,13 @@ const due = (date: string, time?: string, recurring = false) => ({
 const tasksBody = (n: number) => ({
 	configured: true,
 	sections: [],
-	tasks: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, content: `Task number ${i}` }))
+	tasks: Array.from({ length: n }, (_, i) => ({
+		id: `t${i}`,
+		content: `Task number ${i}`,
+		depth: 0,
+		sectionId: null,
+		parentId: null
+	}))
 });
 
 describe('Tasks Panel', () => {
@@ -69,7 +75,11 @@ describe('Tasks Panel', () => {
 		const long = 'word '.repeat(60).trim();
 		renderPanel(
 			Promise.resolve(
-				Response.json({ configured: true, sections: [], tasks: [{ id: 'a', content: long }] })
+				Response.json({
+					configured: true,
+					sections: [],
+					tasks: [{ id: 'a', content: long, depth: 0, sectionId: null, parentId: null }]
+				})
 			)
 		);
 
@@ -98,6 +108,131 @@ describe('Tasks Panel', () => {
 		expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
 		expect(getComputedStyle(scroller).overflowY).toMatch(/auto|scroll/);
 		expect(document.documentElement.scrollHeight).toBeLessThanOrEqual(window.innerHeight);
+	});
+
+	describe('sections and subtasks', () => {
+		const row = (id: string, depth: number, sectionId: string | null) => ({
+			id,
+			content: `Row ${id}`,
+			depth,
+			sectionId,
+			parentId: null
+		});
+		const body = {
+			configured: true,
+			sections: [
+				{ id: 's1', name: 'Kitchen' },
+				{ id: 's2', name: 'Garage' }
+			],
+			tasks: [
+				row('loose', 0, null),
+				row('a', 0, 's1'),
+				row('a1', 1, 's1'),
+				row('a2', 2, 's1'),
+				row('b', 0, 's2')
+			]
+		};
+
+		it('renders a header per Section, none for Tasks outside any Section', async () => {
+			const { screen } = renderPanel(Promise.resolve(Response.json(body)));
+
+			await expect.element(page.getByText('Kitchen')).toBeVisible();
+			await expect.element(page.getByText('Garage')).toBeVisible();
+			expect((await screen).container.querySelectorAll('[data-section-header]').length).toBe(2);
+			const text = (await screen).container.textContent;
+			expect(text.indexOf('Row loose')).toBeLessThan(text.indexOf('Kitchen'));
+			expect(text.indexOf('Row a2')).toBeLessThan(text.indexOf('Garage'));
+		});
+
+		it('styles headers sticky, uppercase and muted', async () => {
+			renderPanel(Promise.resolve(Response.json(body)));
+
+			await expect.element(page.getByText('Kitchen')).toBeVisible();
+			const header = page.getByText('Kitchen').element() as HTMLElement;
+			const style = getComputedStyle(header);
+			expect(style.position).toBe('sticky');
+			expect(style.textTransform).toBe('uppercase');
+		});
+
+		it('indents subtasks about 1.25rem per level', async () => {
+			renderPanel(Promise.resolve(Response.json(body)));
+
+			await expect.element(page.getByText('Row a2')).toBeVisible();
+			const left = (id: string) =>
+				(page.getByText(`Row ${id}`).element().closest('li') as HTMLElement).getBoundingClientRect()
+					.left;
+			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+			const base = left('a');
+			expect(left('a1') - base).toBeCloseTo(1.25 * rem, 0);
+			expect(left('a2') - base).toBeCloseTo(2.5 * rem, 0);
+		});
+	});
+
+	describe.each([
+		['token-rejected', 'Todoist token rejected'],
+		['project-missing', 'Tasks project not found']
+	])('problem %s', (problem, message) => {
+		it('shows a muted message with no Stale icon', async () => {
+			const { screen } = renderPanel(Promise.resolve(Response.json({ configured: true, problem })));
+
+			await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+			const c = (await screen).container;
+			expect(c.querySelector('[data-testid=stale-indicator]')).toBeNull();
+			expect(c.querySelector('svg')).toBeNull();
+		});
+
+		it('replaces an earlier list', async () => {
+			fetchMock.mockResolvedValueOnce(Response.json(tasksBody(2)));
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const screen = render(TasksHarness, { client });
+			await expect.element(page.getByText('Task number 0')).toBeVisible();
+
+			fetchMock.mockResolvedValue(Response.json({ configured: true, problem }));
+			await client.invalidateQueries({ queryKey: ['tasks'] });
+
+			await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+			const c = (await screen).container;
+			expect(c.textContent).not.toContain('Task number 0');
+			expect(c.querySelector('[data-testid=stale-indicator]')).toBeNull();
+		});
+	});
+
+	it('turns Stale, keeping the last good list, when a later fetch fails', async () => {
+		fetchMock.mockResolvedValueOnce(Response.json(tasksBody(2)));
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const screen = render(TasksHarness, { client });
+		await expect.element(page.getByText('Task number 0')).toBeVisible();
+
+		fetchMock.mockResolvedValue(new Response('x', { status: 502 }));
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		await expect.element(page.getByText('Task number 0')).toBeVisible();
+		const c = (await screen).container;
+		const scroller = c.querySelector('[data-scroll]') as HTMLElement;
+		expect(scroller.contains(c.querySelector('[data-testid=stale-indicator]'))).toBe(false);
+	});
+
+	it('shows a muted "All done" above a check glyph when there are no open Tasks', async () => {
+		const { screen } = renderPanel(Promise.resolve(Response.json(tasksBody(0))));
+
+		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+		const c = (await screen).container;
+		expect(c.querySelector('svg')).not.toBeNull();
+		expect(c.querySelector('[data-testid=stale-indicator]')).toBeNull();
+	});
+
+	it('shows All done plus the Stale indicator when an empty list later fails to refresh', async () => {
+		fetchMock.mockResolvedValueOnce(Response.json(tasksBody(0)));
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		void render(TasksHarness, { client });
+		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+
+		fetchMock.mockResolvedValue(new Response('x', { status: 502 }));
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
 	});
 
 	describe('Task row details', () => {
