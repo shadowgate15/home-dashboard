@@ -24,7 +24,13 @@ function renderPanel(response: Promise<Response>) {
 const tasksBody = (n: number) => ({
 	configured: true,
 	sections: [],
-	tasks: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, content: `Task number ${i}` }))
+	tasks: Array.from({ length: n }, (_, i) => ({
+		id: `t${i}`,
+		content: `Task number ${i}`,
+		depth: 0,
+		sectionId: null,
+		parentId: null
+	}))
 });
 
 describe('Tasks Panel', () => {
@@ -54,7 +60,11 @@ describe('Tasks Panel', () => {
 		const long = 'word '.repeat(60).trim();
 		renderPanel(
 			Promise.resolve(
-				Response.json({ configured: true, sections: [], tasks: [{ id: 'a', content: long }] })
+				Response.json({
+					configured: true,
+					sections: [],
+					tasks: [{ id: 'a', content: long, depth: 0, sectionId: null, parentId: null }]
+				})
 			)
 		);
 
@@ -83,6 +93,64 @@ describe('Tasks Panel', () => {
 		expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
 		expect(getComputedStyle(scroller).overflowY).toMatch(/auto|scroll/);
 		expect(document.documentElement.scrollHeight).toBeLessThanOrEqual(window.innerHeight);
+	});
+
+	describe('sections and subtasks', () => {
+		const row = (id: string, depth: number, sectionId: string | null) => ({
+			id,
+			content: `Row ${id}`,
+			depth,
+			sectionId,
+			parentId: null
+		});
+		const body = {
+			configured: true,
+			sections: [
+				{ id: 's1', name: 'Kitchen' },
+				{ id: 's2', name: 'Garage' }
+			],
+			tasks: [
+				row('loose', 0, null),
+				row('a', 0, 's1'),
+				row('a1', 1, 's1'),
+				row('a2', 2, 's1'),
+				row('b', 0, 's2')
+			]
+		};
+
+		it('renders a header per Section, none for Tasks outside any Section', async () => {
+			const { screen } = renderPanel(Promise.resolve(Response.json(body)));
+
+			await expect.element(page.getByText('Kitchen')).toBeVisible();
+			await expect.element(page.getByText('Garage')).toBeVisible();
+			expect((await screen).container.querySelectorAll('[data-section-header]').length).toBe(2);
+			const text = (await screen).container.textContent;
+			expect(text.indexOf('Row loose')).toBeLessThan(text.indexOf('Kitchen'));
+			expect(text.indexOf('Row a2')).toBeLessThan(text.indexOf('Garage'));
+		});
+
+		it('styles headers sticky, uppercase and muted', async () => {
+			renderPanel(Promise.resolve(Response.json(body)));
+
+			await expect.element(page.getByText('Kitchen')).toBeVisible();
+			const header = page.getByText('Kitchen').element() as HTMLElement;
+			const style = getComputedStyle(header);
+			expect(style.position).toBe('sticky');
+			expect(style.textTransform).toBe('uppercase');
+		});
+
+		it('indents subtasks about 1.25rem per level', async () => {
+			renderPanel(Promise.resolve(Response.json(body)));
+
+			await expect.element(page.getByText('Row a2')).toBeVisible();
+			const left = (id: string) =>
+				(page.getByText(`Row ${id}`).element().closest('li') as HTMLElement).getBoundingClientRect()
+					.left;
+			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+			const base = left('a');
+			expect(left('a1') - base).toBeCloseTo(1.25 * rem, 0);
+			expect(left('a2') - base).toBeCloseTo(2.5 * rem, 0);
+		});
 	});
 
 	describe.each([
