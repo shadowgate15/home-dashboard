@@ -25,6 +25,10 @@
 	--color-accent: #78a9ff;
 	--color-stale: #be95ff;
 	--color-danger: #ee5396;
+	/* Todoist priorities p1 (urgent) to p3. p4 is the default and uses --color-muted. */
+	--color-p1: #ee5396;
+	--color-p2: #ff832b;
+	--color-p3: #78a9ff;
 	--font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
 }
 

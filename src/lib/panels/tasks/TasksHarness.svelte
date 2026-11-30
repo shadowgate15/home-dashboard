@@ -4,11 +4,14 @@
 	import { QueryClientProvider, type QueryClient } from '@tanstack/svelte-query';
 	import Tasks from './Tasks.svelte';
 
-	let { client }: { client: QueryClient } = $props();
+	let {
+		client,
+		...props
+	}: { client: QueryClient; now?: Date; locale?: string; timeZone?: string } = $props();
 </script>
 
 <QueryClientProvider {client}>
 	<div style="height: 640px; width: 400px; container-type: inline-size">
-		<Tasks />
+		<Tasks {...props} />
 	</div>
 </QueryClientProvider>

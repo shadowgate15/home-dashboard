@@ -108,6 +108,49 @@ describe('GET /api/tasks', () => {
 		]);
 	});
 
+	it('maps priority, description and labels, omitting empty ones', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([
+					{
+						...task('t1', 'A'),
+						priority: 4,
+						description: 'Details',
+						labels: ['home', 'urgent']
+					},
+					{ ...task('t2', 'B'), priority: 1, description: '', labels: [] }
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{ id: 't1', content: 'A', priority: 4, description: 'Details', labels: ['home', 'urgent'] },
+			{ id: 't2', content: 'B', priority: 1 }
+		]);
+	});
+
+	it('maps a date-only, a timed and a recurring due', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([
+					{ ...task('d', 'D'), due: { date: '2026-12-12', is_recurring: false } },
+					{ ...task('t', 'T'), due: { date: '2026-11-30T19:00:00', is_recurring: false } },
+					{ ...task('r', 'R'), due: { date: '2026-12-01', is_recurring: true } },
+					{ ...task('n', 'N'), due: null }
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{ id: 'd', content: 'D', due: { date: '2026-12-12', recurring: false } },
+			{ id: 't', content: 'T', due: { date: '2026-11-30', time: '19:00', recurring: false } },
+			{ id: 'r', content: 'R', due: { date: '2026-12-01', recurring: true } },
+			{ id: 'n', content: 'N' }
+		]);
+	});
+
 	it('follows next_cursor through every page of Tasks', async () => {
 		await load();
 		todoist({
