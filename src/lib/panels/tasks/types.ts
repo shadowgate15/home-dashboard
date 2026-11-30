@@ -11,4 +11,5 @@ export type TaskRow = {
 
 export type TasksResponse =
 	| { configured: false }
+	| { configured: true; problem: 'token-rejected' | 'project-missing' }
 	| { configured: true; sections: { id: string; name: string }[]; tasks: TaskRow[] };

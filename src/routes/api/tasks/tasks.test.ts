@@ -291,18 +291,52 @@ describe('GET /api/tasks', () => {
 		expect(new URL(taskCall[0]).searchParams.get('project_id')).toBe('p2');
 	});
 
-	it('answers 502 when there is no project named "Dashboard"', async () => {
+	it('answers 200 project-missing when there is no project named "Dashboard"', async () => {
 		await load();
 		todoist({ projects: [{ id: 'p1', name: 'Other' }] });
+
+		const res = await call();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ configured: true, problem: 'project-missing' });
+		expect(console.error).toHaveBeenCalled();
+	});
+
+	it.each([401, 403])('answers 200 token-rejected when Todoist responds %i', async (status) => {
+		await load();
+		fetchMock.mockResolvedValue(new Response('nope', { status }));
+
+		const res = await call();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ configured: true, problem: 'token-rejected' });
+		expect(console.error).toHaveBeenCalled();
+	});
+
+	it.each([500, 503, 429])('answers an error status when Todoist responds %i', async (status) => {
+		await load();
+		fetchMock.mockResolvedValue(new Response('nope', { status }));
 
 		expect((await call()).status).toBe(502);
 	});
 
-	it('answers 502 when Todoist responds with an error', async () => {
+	it('answers an error status on a network error', async () => {
 		await load();
-		fetchMock.mockResolvedValue(new Response('nope', { status: 401 }));
+		fetchMock.mockRejectedValue(new TypeError('fetch failed'));
 
 		expect((await call()).status).toBe(502);
+	});
+
+	it('caches a problem for 20 s, then heals on a later read', async () => {
+		await load();
+		fetchMock.mockResolvedValue(new Response('nope', { status: 401 }));
+		await call();
+		const calls = fetchMock.mock.calls.length;
+		await call();
+		expect(fetchMock).toHaveBeenCalledTimes(calls);
+
+		todoist({ taskPages: { '': page([task('t1', 'One')]) } });
+		vi.advanceTimersByTime(TTL + 1000);
+		const body = (await callJson()) as { tasks?: unknown[] };
+		expect(body.tasks).toHaveLength(1);
 	});
 
 	it('serves a second read within 20 s from the cache and calls Todoist again after', async () => {

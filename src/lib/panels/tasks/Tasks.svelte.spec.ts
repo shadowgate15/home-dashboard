@@ -152,4 +152,71 @@ describe('Tasks Panel', () => {
 			expect(left('a2') - base).toBeCloseTo(2.5 * rem, 0);
 		});
 	});
+
+	describe.each([
+		['token-rejected', 'Todoist token rejected'],
+		['project-missing', 'Tasks project not found']
+	])('problem %s', (problem, message) => {
+		it('shows a muted message with no Stale icon', async () => {
+			const { screen } = renderPanel(Promise.resolve(Response.json({ configured: true, problem })));
+
+			await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+			const c = (await screen).container;
+			expect(c.querySelector('[data-testid=stale-indicator]')).toBeNull();
+			expect(c.querySelector('svg')).toBeNull();
+		});
+
+		it('replaces an earlier list', async () => {
+			fetchMock.mockResolvedValueOnce(Response.json(tasksBody(2)));
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const screen = render(TasksHarness, { client });
+			await expect.element(page.getByText('Task number 0')).toBeVisible();
+
+			fetchMock.mockResolvedValue(Response.json({ configured: true, problem }));
+			await client.invalidateQueries({ queryKey: ['tasks'] });
+
+			await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+			const c = (await screen).container;
+			expect(c.textContent).not.toContain('Task number 0');
+			expect(c.querySelector('[data-testid=stale-indicator]')).toBeNull();
+		});
+	});
+
+	it('turns Stale, keeping the last good list, when a later fetch fails', async () => {
+		fetchMock.mockResolvedValueOnce(Response.json(tasksBody(2)));
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const screen = render(TasksHarness, { client });
+		await expect.element(page.getByText('Task number 0')).toBeVisible();
+
+		fetchMock.mockResolvedValue(new Response('x', { status: 502 }));
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		await expect.element(page.getByText('Task number 0')).toBeVisible();
+		const c = (await screen).container;
+		const scroller = c.querySelector('[data-scroll]') as HTMLElement;
+		expect(scroller.contains(c.querySelector('[data-testid=stale-indicator]'))).toBe(false);
+	});
+
+	it('shows a muted "All done" above a check glyph when there are no open Tasks', async () => {
+		const { screen } = renderPanel(Promise.resolve(Response.json(tasksBody(0))));
+
+		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+		const c = (await screen).container;
+		expect(c.querySelector('svg')).not.toBeNull();
+		expect(c.querySelector('[data-testid=stale-indicator]')).toBeNull();
+	});
+
+	it('shows All done plus the Stale indicator when an empty list later fails to refresh', async () => {
+		fetchMock.mockResolvedValueOnce(Response.json(tasksBody(0)));
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		void render(TasksHarness, { client });
+		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+
+		fetchMock.mockResolvedValue(new Response('x', { status: 502 }));
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+	});
 });
