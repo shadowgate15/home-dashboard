@@ -1,11 +1,13 @@
 import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-import type { TaskRow, TasksResponse } from './types';
+import { descendantIds, restoreRows } from './tree';
+import type { TasksResponse } from './types';
 
 export const TASKS_REFETCH_MS = 30 * 1000;
+export const TASKS_KEY = ['tasks'] as const;
 
 export function createTasksQuery() {
 	return createQuery<TasksResponse>(() => ({
-		queryKey: ['tasks'],
+		queryKey: TASKS_KEY,
 		queryFn: async () => {
 			const res = await fetch('/api/tasks');
 			if (!res.ok) throw new Error(`Tasks responded ${res.status}`);
@@ -16,27 +18,10 @@ export function createTasksQuery() {
 	}));
 }
 
-/** How long a tapped Task can still be un-completed before the request is sent. */
-export const UNDO_MS = 5000;
-
-/** The ids of every Task nested under `id`, at any depth. */
-export function descendantIds(tasks: TaskRow[], id: string): Set<string> {
-	const found = new Set<string>();
-	let grew = true;
-	while (grew) {
-		grew = false;
-		for (const t of tasks)
-			if (t.parentId && (t.parentId === id || found.has(t.parentId)) && !found.has(t.id)) {
-				found.add(t.id);
-				grew = true;
-			}
-	}
-	return found;
-}
-
 /**
  * Completes a Task: removes it and its subtasks (as Todoist does), or keeps a recurring one
- * in place for the refetch to move to its next date. Restores it optimistically, restores it on failure (no Stale). */
+ * in place for the refetch to move to its next date. Removes it optimistically; on failure puts back
+ * only this Task and its subtasks (no Stale), so another completion still in flight stays removed. */
 export function createCompleteMutation() {
 	const client = useQueryClient();
 	return createMutation<void, Error, string, { previous: TasksResponse | undefined }>(() => ({
@@ -46,9 +31,9 @@ export function createCompleteMutation() {
 			if (!res.ok) throw new Error(`Complete responded ${res.status}`);
 		},
 		onMutate: async (id) => {
-			await client.cancelQueries({ queryKey: ['tasks'] });
-			const previous = client.getQueryData<TasksResponse>(['tasks']);
-			client.setQueryData<TasksResponse>(['tasks'], (old) => {
+			await client.cancelQueries({ queryKey: TASKS_KEY });
+			const previous = client.getQueryData<TasksResponse>(TASKS_KEY);
+			client.setQueryData<TasksResponse>(TASKS_KEY, (old) => {
 				if (!old?.configured || !('tasks' in old)) return old;
 				if (old.tasks.find((t) => t.id === id)?.due?.recurring) return old;
 				const gone = descendantIds(old.tasks, id).add(id);
@@ -56,12 +41,23 @@ export function createCompleteMutation() {
 			});
 			return { previous };
 		},
-		onError: (_err, _id, context) => {
-			client.setQueryData(['tasks'], context?.previous);
+		onError: (_err, id, context) => {
+			const previous = context?.previous;
+			if (!previous?.configured || !('tasks' in previous)) return;
+			const back = descendantIds(previous.tasks, id).add(id);
+			client.setQueryData<TasksResponse>(TASKS_KEY, (current) => {
+				if (!current?.configured || !('tasks' in current)) return previous;
+				const known = new Set(current.sections.map((s) => s.id));
+				return {
+					...current,
+					sections: [...current.sections, ...previous.sections.filter((s) => !known.has(s.id))],
+					tasks: restoreRows(current.tasks, previous.tasks, back)
+				};
+			});
 		},
 		onSettled: () => {
 			// Only the last pending completion refetches, so an early one can't resurrect the others.
-			if (client.isMutating() === 1) void client.invalidateQueries({ queryKey: ['tasks'] });
+			if (client.isMutating() === 1) void client.invalidateQueries({ queryKey: TASKS_KEY });
 		}
 	}));
 }

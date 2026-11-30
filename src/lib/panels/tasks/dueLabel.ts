@@ -18,8 +18,34 @@ const localDate = (now: Date, timeZone?: string) =>
 
 export type DueLabel = { text: string; overdue: boolean };
 
+/** A fixed-timezone due's date and time as seen in `timeZone`; a floating due as it is. */
+function localDue(due: TaskDue, timeZone?: string): TaskDue {
+	if (!due.instant) return due;
+	const parts = new Intl.DateTimeFormat('en-CA', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit',
+		hourCycle: 'h23'
+	}).formatToParts(new Date(due.instant));
+	const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+	return {
+		...due,
+		date: `${get('year')}-${get('month')}-${get('day')}`,
+		time: `${get('hour')}:${get('minute')}`
+	};
+}
+
 /** "Today 7 PM", "Tomorrow", "Yesterday", a short weekday for 2–6 days ahead, otherwise "Dec 12". */
-export function dueLabel(due: TaskDue, now: Date, locale?: string, timeZone?: string): DueLabel {
+export function dueLabel(
+	taskDue: TaskDue,
+	now: Date,
+	locale?: string,
+	timeZone?: string
+): DueLabel {
+	const due = localDue(taskDue, timeZone);
 	const diff = dayNumber(due.date) - dayNumber(localDate(now, timeZone));
 	const at = new Date(dayNumber(due.date) * DAY_MS);
 	const format = (options: Intl.DateTimeFormatOptions) =>

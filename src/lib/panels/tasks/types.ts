@@ -1,9 +1,11 @@
 // Provider-neutral shape of /api/tasks.
 export type TaskDue = {
-	/** Local calendar date, 'YYYY-MM-DD'. */
+	/** Calendar date, 'YYYY-MM-DD': local for a floating due, UTC when `instant` is set. */
 	date: string;
-	/** 'HH:mm', present only when the due has a time. */
+	/** 'HH:mm', present only when the due has a time. UTC when `instant` is set. */
 	time?: string;
+	/** ISO instant ('…Z') of a fixed-timezone due; its local date and time depend on the Kiosk's zone. */
+	instant?: string;
 	recurring: boolean;
 };
 

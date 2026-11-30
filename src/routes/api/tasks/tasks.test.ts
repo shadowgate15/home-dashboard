@@ -106,6 +106,8 @@ describe('GET /api/tasks', () => {
 		expect(new URL(taskCall[0]).searchParams.get('project_id')).toBe('p9');
 		expect(new Headers(taskCall[1]?.headers).get('Authorization')).toBe('Bearer tok');
 		expect(taskCall[0].startsWith(BASE)).toBe(true);
+		for (const [u] of fetchMock.mock.calls)
+			expect(new URL(u).searchParams.get('limit')).toBe('200');
 	});
 
 	const base = { depth: 0, sectionId: null, parentId: null };
@@ -168,6 +170,31 @@ describe('GET /api/tasks', () => {
 			},
 			{ id: 't3', content: 'T3', ...base, due: { date: '2026-12-01', recurring: true } },
 			{ id: 't4', content: 'T4', ...base }
+		]);
+	});
+
+	it('passes a fixed-timezone (UTC) due through as an instant', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([
+					{ ...task('t1', 'A'), due: { date: '2026-12-01T03:00:00Z', is_recurring: false } }
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{
+				id: 't1',
+				content: 'A',
+				...base,
+				due: {
+					date: '2026-12-01',
+					time: '03:00',
+					instant: '2026-12-01T03:00:00Z',
+					recurring: false
+				}
+			}
 		]);
 	});
 
@@ -332,6 +359,26 @@ describe('GET /api/tasks', () => {
 
 		const body = (await callJson()) as { tasks: { id: string }[] };
 		expect(body.tasks.map((t) => t.id)).toEqual(['t1', 't2', 't3']);
+	});
+
+	it('follows next_cursor through every page of Sections', async () => {
+		await load();
+		fetchMock.mockImplementation((url) => {
+			const u = new URL(url);
+			const path = u.pathname.replace('/api/v1', '');
+			if (path === '/projects') return Promise.resolve(page([{ id: 'p1', name: 'Dashboard' }]));
+			if (path === '/sections') {
+				return Promise.resolve(
+					u.searchParams.get('cursor') === 'c2'
+						? page([{ id: 's2', name: 'Later', section_order: 2 }])
+						: page([{ id: 's1', name: 'Soon', section_order: 1 }], 'c2')
+				);
+			}
+			return Promise.resolve(page([task('t1', 'One', 's1'), task('t2', 'Two', 's2')]));
+		});
+
+		const body = (await callJson()) as { sections: { name: string }[] };
+		expect(body.sections.map((s) => s.name)).toEqual(['Soon', 'Later']);
 	});
 
 	it('finds the project on a later page of projects', async () => {

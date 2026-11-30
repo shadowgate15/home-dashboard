@@ -266,6 +266,31 @@ describe('Tasks Panel', () => {
 			await expect.element(page.getByText(label, { exact: true })).toBeVisible();
 		});
 
+		// Noon on Mon 2026-11-30 in Chicago (UTC−6).
+		const CHICAGO = {
+			now: new Date('2026-11-30T18:00:00Z'),
+			locale: 'en-US',
+			timeZone: 'America/Chicago'
+		};
+		const instant = (iso: string) => ({
+			due: { date: iso.slice(0, 10), time: iso.slice(11, 16), instant: iso, recurring: false }
+		});
+
+		it('places a fixed-timezone due in the Kiosk time zone', async () => {
+			renderPanel(one(instant('2026-12-01T03:00:00Z')), CHICAGO);
+
+			await expect.element(page.getByText('Today 9 PM', { exact: true })).toBeVisible();
+		});
+
+		it('judges a fixed-timezone due overdue by its local date', async () => {
+			renderPanel(one(instant('2026-11-30T03:00:00Z')), CHICAGO);
+
+			await expect.element(page.getByText('Yesterday 9 PM', { exact: true })).toBeVisible();
+			expect(page.getByText('Yesterday 9 PM').element().parentElement!.className).toMatch(
+				/text-danger/
+			);
+		});
+
 		it('colours an overdue due as danger and any other as accent', async () => {
 			renderPanel(
 				Promise.resolve(
@@ -482,6 +507,79 @@ describe('completing a Task', () => {
 		expect(lists().length - before).toBe(1);
 	});
 
+	/** Holds every POST until the test answers it; answer(url, status) releases the oldest for url. */
+	function gatePosts(
+		onSuccess: (url: string) => void = (url) => {
+			server = server.filter((r) => `/api/tasks/${r.id}/complete` !== url);
+		}
+	) {
+		const held: { url: string; resolve: (status: number) => void }[] = [];
+		fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+			if (init?.method !== 'POST') {
+				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
+			}
+			return new Promise((resolve) =>
+				held.push({
+					url,
+					resolve: (status) => {
+						if (status === 204) onSuccess(url);
+						resolve(new Response(null, { status }));
+					}
+				})
+			);
+		});
+		return {
+			count: (id: string) => held.filter((h) => h.url === `/api/tasks/${id}/complete`).length,
+			answer: (id: string, status: number) => {
+				const i = held.findIndex((h) => h.url === `/api/tasks/${id}/complete`);
+				held.splice(i, 1)[0].resolve(status);
+			}
+		};
+	}
+
+	it('restores the first of two overlapping completions, unstruck and tappable, when it fails', async () => {
+		const { container } = await mount();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const posts = gatePosts();
+
+		circle('Complete').click(); // Alpha
+		await tick(1000);
+		circle('Complete').click(); // Bravo
+		await tick(5000);
+		posts.answer('a', 502);
+		await tick(5000); // retry delay
+		expect(posts.count('a')).toBe(1);
+		posts.answer('a', 502);
+		await tick(100);
+		posts.answer('b', 204);
+		await tick(100);
+
+		expect(container.textContent).toContain('Alpha');
+		expect(container.textContent).not.toContain('Bravo');
+		expect(row(container, 'Alpha').querySelector('.line-through')).toBeNull();
+		expect(circle('Complete').hasAttribute('disabled')).toBe(false);
+	});
+
+	it('does not bring back another in-flight completion when one fails', async () => {
+		const { container } = await mount();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const posts = gatePosts();
+
+		circle('Complete').click(); // Alpha
+		await tick(1000);
+		circle('Complete').click(); // Bravo
+		await tick(5000);
+		expect(container.textContent).not.toContain('Bravo');
+		posts.answer('a', 502);
+		await tick(5000); // retry delay
+		expect(posts.count('a')).toBe(1);
+		posts.answer('a', 502);
+		await tick(100);
+
+		expect(container.textContent).toContain('Alpha');
+		expect(container.textContent).not.toContain('Bravo');
+	});
+
 	it('restores the row with no Stale when completing fails twice', async () => {
 		completeStatus = 502;
 		const { container } = await mount();
@@ -629,6 +727,49 @@ describe('completing a Task', () => {
 			await tick(4000);
 			expect(container.textContent).not.toContain('Done');
 			expect(container.textContent).toContain('Dec 6');
+		});
+
+		it('flashes a recurring Task completed first of two overlapping completions', async () => {
+			server = [recurring('2026-11-29'), { id: 'b', content: 'Bravo', depth: 0, parentId: null }];
+			const { container } = await mount(PIN);
+			const posts = gatePosts((url) => {
+				server = url.includes('/r/')
+					? server.map((t) => (t.id === 'r' ? recurring('2026-12-06') : t))
+					: server.filter((t) => t.id !== 'b');
+			});
+
+			circle('Complete').click(); // Water plants
+			await tick(1000);
+			circle('Complete').click(); // Bravo
+			await tick(5000);
+			posts.answer('r', 204);
+			await tick(100);
+			posts.answer('b', 204);
+			await tick(100);
+
+			expect(container.textContent).toContain('✓ Done · next Dec 6');
+			expect(row(container, 'Water plants').querySelector('.line-through')).toBeNull();
+		});
+
+		it('flashes when only the time moves on the same day', async () => {
+			const at = (time: string): Row => ({
+				...recurring('2026-11-29'),
+				due: { date: '2026-11-29', time, recurring: true }
+			});
+			server = [at('09:00')];
+			fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+				if (init?.method === 'POST') {
+					server = [at('13:00')];
+					return Promise.resolve(new Response(null, { status: 204 }));
+				}
+				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
+			});
+			const { container } = await mount(PIN);
+			circle('Complete').click();
+			await tick(5000);
+			await tick(50);
+
+			expect(container.textContent).toContain('✓ Done · next Today 1 PM');
 		});
 
 		it('never shows All done for a recurring last Task', async () => {
