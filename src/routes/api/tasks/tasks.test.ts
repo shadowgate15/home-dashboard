@@ -26,17 +26,19 @@ function todoist(opts: {
 	taskPages?: Record<string, Response>;
 	sections?: { id: string; name: string }[];
 }) {
-	fetchMock.mockImplementation(async (url) => {
+	fetchMock.mockImplementation((url) => {
 		const u = new URL(url);
 		const path = u.pathname.replace('/api/v1', '');
 		if (path === '/projects') {
-			return page(opts.projects ?? [{ id: 'p1', name: 'Dashboard' }]);
+			return Promise.resolve(page(opts.projects ?? [{ id: 'p1', name: 'Dashboard' }]));
 		}
-		if (path === '/sections') return page(opts.sections ?? []);
+		if (path === '/sections') return Promise.resolve(page(opts.sections ?? []));
 		if (path === '/tasks') {
-			return (opts.taskPages ?? { '': page([]) })[u.searchParams.get('cursor') ?? '']!.clone();
+			return Promise.resolve(
+				(opts.taskPages ?? { '': page([]) })[u.searchParams.get('cursor') ?? ''].clone()
+			);
 		}
-		return new Response('not found', { status: 404 });
+		return Promise.resolve(new Response('not found', { status: 404 }));
 	});
 }
 
@@ -122,14 +124,16 @@ describe('GET /api/tasks', () => {
 
 	it('finds the project on a later page of projects', async () => {
 		await load();
-		fetchMock.mockImplementation(async (url) => {
+		fetchMock.mockImplementation((url) => {
 			const u = new URL(url);
 			if (u.pathname.endsWith('/projects')) {
-				return u.searchParams.get('cursor') === 'c2'
-					? page([{ id: 'p2', name: 'Dashboard' }])
-					: page([{ id: 'p1', name: 'Other' }], 'c2');
+				return Promise.resolve(
+					u.searchParams.get('cursor') === 'c2'
+						? page([{ id: 'p2', name: 'Dashboard' }])
+						: page([{ id: 'p1', name: 'Other' }], 'c2')
+				);
 			}
-			return page([]);
+			return Promise.resolve(page([]));
 		});
 
 		await callJson();
