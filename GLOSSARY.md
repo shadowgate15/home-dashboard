@@ -4,7 +4,7 @@
 
 **Panel**: One self-contained tile on the Dashboard, such as Clock, Weather, Calendar or Tasks. A Panel that shows fetched data is made of three pieces: a server endpoint (`/api/<panel>`), a TanStack query, and a Svelte component. Panels that show no fetched data, such as Clock, are only a component. Use "Panel" rather than _widget_, _card_ or _tile_.
 
-**Kiosk**: The mounted iPad that runs the Dashboard as a home-screen web app, locked with Guided Access. It has no keyboard and no hover, only touch.
+**Kiosk**: The mounted iPad that runs the Dashboard as a home-screen web app, locked with Guided Access. It is touch only: it has no hover and no hardware keyboard, and text entry uses the iPad's on-screen keyboard.
 
 **Host**: The machine on the home LAN that runs the server, as a single-node k3s cluster. It is currently an Intel MacBook Pro.
 
