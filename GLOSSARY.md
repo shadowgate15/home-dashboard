@@ -12,6 +12,14 @@
 
 **Calendar**: One iCloud calendar shown on the Calendar Panel, with its own name and colour. It is a calendar, not a person: one person may have several Calendars, and a shared calendar is one Calendar. Use "Calendar Panel" for the Panel itself, and "Calendar" rather than _feed_ or _person_.
 
+**Tasks Panel**: The Panel that lists the Household's open Tasks, in the order the Todoist app shows them, and lets anyone tap one to complete it. Tasks are added and edited in the Todoist app, never on the Kiosk.
+
+**Task**: One open Todoist item in the Tasks project, shown as a row on the Tasks Panel. It may have subtasks. Use "Task" rather than _todo_ or _item_.
+
+**Tasks project**: The single Todoist project the Tasks Panel reads. It is named "Dashboard" in Todoist, but call it the Tasks project so it is not confused with the Dashboard.
+
+**Complete**: The Household's one action on a Task from the Kiosk. Completing a one-off Task finishes it together with its subtasks, and it leaves the Panel. Completing a recurring Task moves it to its next date, and it stays on the Panel. Use "complete" in code and docs, never _check off_, _close_ or _done_. The UI copy "All done" and "✓ Done · next …" is the exception.
+
 **Stale**: The state of a Panel whose latest fetch failed. The Panel keeps showing its last good data and adds a visible indicator. A Stale Panel never goes blank.
 
 **Night mode**: A dimmed Dashboard theme that turns on during a configured overnight window.
