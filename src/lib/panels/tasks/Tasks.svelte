@@ -38,14 +38,28 @@
 			<p class="text-[5cqi] text-muted">All done</p>
 		</div>
 	{:else if list}
+		{@const sections = new Map(list.sections.map((s) => [s.id, s.name]))}
 		<ul
 			data-scroll
 			class="flex h-full flex-col gap-[2cqi] overflow-y-auto overscroll-contain p-[3cqi] {isStale
 				? STALE_TOP_PADDING
 				: ''}"
 		>
-			{#each list.tasks as task (task.id)}
-				<li class="shrink-0 text-[5.5cqi] leading-tight wrap-anywhere">{task.content}</li>
+			{#each list.tasks as task, i (task.id)}
+				{#if task.sectionId && sections.has(task.sectionId) && list.tasks[i - 1]?.sectionId !== task.sectionId}
+					<li
+						data-section-header
+						class="sticky top-[-3cqi] z-10 -mx-[3cqi] shrink-0 bg-surface px-[3cqi] py-[1cqi] text-[3cqi] font-semibold tracking-wider text-muted uppercase"
+					>
+						{sections.get(task.sectionId)}
+					</li>
+				{/if}
+				<li
+					class="shrink-0 text-[5.5cqi] leading-tight wrap-anywhere"
+					style:margin-left="{task.depth * 1.25}rem"
+				>
+					{task.content}
+				</li>
 			{/each}
 		</ul>
 	{/if}
