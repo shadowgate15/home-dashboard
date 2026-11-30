@@ -1,5 +1,5 @@
 import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-import type { TasksResponse } from './types';
+import type { TaskRow, TasksResponse } from './types';
 
 export const TASKS_REFETCH_MS = 30 * 1000;
 
@@ -19,7 +19,24 @@ export function createTasksQuery() {
 /** How long a tapped Task can still be un-completed before the request is sent. */
 export const UNDO_MS = 5000;
 
-/** Completes a Task: removes it optimistically, restores it on failure (no Stale). */
+/** The ids of every Task nested under `id`, at any depth. */
+export function descendantIds(tasks: TaskRow[], id: string): Set<string> {
+	const found = new Set<string>();
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const t of tasks)
+			if (t.parentId && (t.parentId === id || found.has(t.parentId)) && !found.has(t.id)) {
+				found.add(t.id);
+				grew = true;
+			}
+	}
+	return found;
+}
+
+/**
+ * Completes a Task: removes it and its subtasks (as Todoist does), or keeps a recurring one
+ * in place for the refetch to move to its next date. Restores it optimistically, restores it on failure (no Stale). */
 export function createCompleteMutation() {
 	const client = useQueryClient();
 	return createMutation<void, Error, string, { previous: TasksResponse | undefined }>(() => ({
@@ -31,11 +48,12 @@ export function createCompleteMutation() {
 		onMutate: async (id) => {
 			await client.cancelQueries({ queryKey: ['tasks'] });
 			const previous = client.getQueryData<TasksResponse>(['tasks']);
-			client.setQueryData<TasksResponse>(['tasks'], (old) =>
-				old?.configured && 'tasks' in old
-					? { ...old, tasks: old.tasks.filter((t) => t.id !== id) }
-					: old
-			);
+			client.setQueryData<TasksResponse>(['tasks'], (old) => {
+				if (!old?.configured || !('tasks' in old)) return old;
+				if (old.tasks.find((t) => t.id === id)?.due?.recurring) return old;
+				const gone = descendantIds(old.tasks, id).add(id);
+				return { ...old, tasks: old.tasks.filter((t) => !gone.has(t.id)) };
+			});
 			return { previous };
 		},
 		onError: (_err, _id, context) => {

@@ -347,7 +347,7 @@ describe('Tasks Panel', () => {
 });
 
 describe('completing a Task', () => {
-	type Row = { id: string; content: string };
+	type Row = { id: string; content: string; [key: string]: unknown };
 	let server: Row[];
 	let completeStatus: number;
 	const completes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -372,10 +372,10 @@ describe('completing a Task', () => {
 		vi.useRealTimers();
 	});
 
-	async function mount() {
+	async function mount(props: Record<string, unknown> = {}) {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const screen = render(TasksHarness, { client });
-		await expect.element(page.getByText('Alpha')).toBeVisible();
+		const screen = render(TasksHarness, { client, ...props });
+		await expect.element(page.getByRole('button', { name: 'Complete' }).first()).toBeVisible();
 		vi.useFakeTimers();
 		const { container, unmount } = await screen;
 		return { client, container, unmount };
@@ -537,5 +537,118 @@ describe('completing a Task', () => {
 		await tick(10_000);
 
 		expect(completes()).toHaveLength(0);
+	});
+
+	describe('parent Tasks', () => {
+		const family: Row[] = [
+			{ id: 'p', content: 'Parent job', depth: 0, parentId: null },
+			{ id: 'c1', content: 'Child one', depth: 1, parentId: 'p' },
+			{ id: 'g1', content: 'Grandchild', depth: 2, parentId: 'c1' },
+			{ id: 'c2', content: 'Child two', depth: 1, parentId: 'p' },
+			{ id: 'o', content: 'Other job', depth: 0, parentId: null }
+		];
+		beforeEach(() => {
+			server = family;
+			fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+				if (init?.method === 'POST') {
+					server = server.filter((r) => !['p', 'c1', 'g1', 'c2'].includes(r.id));
+					return Promise.resolve(new Response(null, { status: 204 }));
+				}
+				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
+			});
+		});
+		const struck = (container: HTMLElement, text: string) =>
+			row(container, text).querySelector('.line-through') !== null;
+
+		it('strikes the whole subtree and says how many subtasks it also completes', async () => {
+			const { container } = await mount();
+			(page.getByRole('button', { name: 'Complete' }).first().element() as HTMLElement).click();
+			await tick(10);
+
+			for (const t of ['Parent job', 'Child one', 'Grandchild', 'Child two'])
+				expect(struck(container, t)).toBe(true);
+			expect(struck(container, 'Other job')).toBe(false);
+			expect(row(container, 'Parent job').textContent).toContain(
+				'Tap ✓ to undo · also completes 3 subtasks'
+			);
+		});
+
+		it('unstrikes the subtree on undo', async () => {
+			const { container } = await mount();
+			circle('Complete').click();
+			await tick(10);
+			circle('Undo').click();
+			await tick(10);
+
+			expect(struck(container, 'Grandchild')).toBe(false);
+		});
+
+		it('removes the parent and all its subtasks when the window ends', async () => {
+			const { container } = await mount();
+			circle('Complete').click();
+			await tick(5000);
+			await tick(50);
+
+			expect(completes()).toHaveLength(1);
+			for (const t of ['Parent job', 'Child one', 'Grandchild', 'Child two'])
+				expect(container.textContent).not.toContain(t);
+			expect(container.textContent).toContain('Other job');
+		});
+	});
+
+	describe('recurring Tasks', () => {
+		const recurring = (date: string): Row => ({
+			id: 'r',
+			content: 'Water plants',
+			depth: 0,
+			parentId: null,
+			due: { date, recurring: true }
+		});
+		beforeEach(() => {
+			server = [recurring('2026-11-29')];
+			fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+				if (init?.method === 'POST') {
+					server = [recurring('2026-12-06')];
+					return Promise.resolve(new Response(null, { status: 204 }));
+				}
+				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
+			});
+		});
+
+		it('stays after completion, flashes "✓ Done · next …", then shows its new due label', async () => {
+			const { container } = await mount(PIN);
+			circle('Complete').click();
+			await tick(5000);
+			await tick(50);
+
+			expect(completes()).toHaveLength(1);
+			expect(container.textContent).toContain('Water plants');
+			expect(container.textContent).toContain('✓ Done · next Dec 6');
+			expect(row(container, 'Water plants').querySelector('.line-through')).toBeNull();
+
+			await tick(4000);
+			expect(container.textContent).not.toContain('Done');
+			expect(container.textContent).toContain('Dec 6');
+		});
+
+		it('never shows All done for a recurring last Task', async () => {
+			const { container } = await mount(PIN);
+			circle('Complete').click();
+			for (const ms of [2500, 2500, 50, 2000, 2000]) {
+				await tick(ms);
+				expect(container.textContent).not.toContain('All done');
+			}
+		});
+
+		it('clears the flash timer on unmount', async () => {
+			const { container, unmount } = await mount(PIN);
+			circle('Complete').click();
+			await tick(5050);
+			expect(container.textContent).toContain('✓ Done');
+
+			const before = vi.getTimerCount();
+			await unmount();
+			expect(vi.getTimerCount()).toBeLessThan(before);
+		});
 	});
 });
