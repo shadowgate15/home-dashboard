@@ -108,6 +108,69 @@ describe('GET /api/tasks', () => {
 		expect(taskCall[0].startsWith(BASE)).toBe(true);
 	});
 
+	const base = { depth: 0, sectionId: null, parentId: null };
+
+	it('maps priority, description and labels, omitting empty ones', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([
+					{
+						...task('t1', 'A', null, { child_order: 1 }),
+						priority: 4,
+						description: 'Details',
+						labels: ['home', 'urgent']
+					},
+					{
+						...task('t2', 'B', null, { child_order: 2 }),
+						priority: 1,
+						description: '',
+						labels: []
+					}
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{
+				id: 't1',
+				content: 'A',
+				...base,
+				priority: 4,
+				description: 'Details',
+				labels: ['home', 'urgent']
+			},
+			{ id: 't2', content: 'B', ...base, priority: 1 }
+		]);
+	});
+
+	it('maps a date-only, a timed and a recurring due', async () => {
+		await load();
+		const at = (n: number) => task(`t${n}`, `T${n}`, null, { child_order: n });
+		todoist({
+			taskPages: {
+				'': page([
+					{ ...at(1), due: { date: '2026-12-12', is_recurring: false } },
+					{ ...at(2), due: { date: '2026-11-30T19:00:00', is_recurring: false } },
+					{ ...at(3), due: { date: '2026-12-01', is_recurring: true } },
+					{ ...at(4), due: null }
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{ id: 't1', content: 'T1', ...base, due: { date: '2026-12-12', recurring: false } },
+			{
+				id: 't2',
+				content: 'T2',
+				...base,
+				due: { date: '2026-11-30', time: '19:00', recurring: false }
+			},
+			{ id: 't3', content: 'T3', ...base, due: { date: '2026-12-01', recurring: true } },
+			{ id: 't4', content: 'T4', ...base }
+		]);
+	});
+
 	it('keeps the Section a Task sits in', async () => {
 		await load();
 		todoist({

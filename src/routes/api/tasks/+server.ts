@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { TODOIST_API_TOKEN } from '$app/env/private';
 import { cached } from '#lib/server/ttl-cache.ts';
-import type { TaskRow, TasksResponse } from '#lib/panels/tasks/types.ts';
+import type { TaskDue, TaskRow, TasksResponse } from '#lib/panels/tasks/types.ts';
 import type { RequestHandler } from './$types';
 
 const TTL_MS = 20 * 1000;
@@ -21,7 +21,22 @@ type Task = {
 	parent_id: string | null;
 	child_order: number;
 	order_key?: string | null;
+	priority?: number;
+	description?: string;
+	labels?: string[];
+	due?: { date: string; is_recurring?: boolean } | null;
 };
+
+/** Todoist's `due.date` is 'YYYY-MM-DD', or 'YYYY-MM-DDTHH:mm:ss[Z]' when it has a time. */
+function mapDue(due: Task['due']): TaskDue | undefined {
+	if (!due?.date) return undefined;
+	const [date, time] = due.date.split('T');
+	return {
+		date,
+		...(time && { time: time.slice(0, 5) }),
+		recurring: due.is_recurring === true
+	};
+}
 
 /** Every page of a Todoist list endpoint, following `next_cursor`. */
 async function readAll<T>(token: string, path: string, params: Record<string, string> = {}) {
@@ -84,7 +99,11 @@ function inDisplayOrder(tasks: Task[], sections: Section[]) {
 				content: t.content,
 				depth,
 				sectionId,
-				parentId: depth > 0 ? t.parent_id : null
+				parentId: depth > 0 ? t.parent_id : null,
+				...(t.priority && { priority: t.priority }),
+				...(t.description && { description: t.description }),
+				...(t.labels?.length && { labels: t.labels }),
+				...(mapDue(t.due) && { due: mapDue(t.due) })
 			});
 			walk(children.get(t.id) ?? [], depth + 1, sectionId);
 		}

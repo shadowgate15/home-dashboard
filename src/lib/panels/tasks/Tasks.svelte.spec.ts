@@ -15,11 +15,26 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function renderPanel(response: Promise<Response>) {
+function renderPanel(response: Promise<Response>, props: Record<string, unknown> = {}) {
 	fetchMock.mockReturnValue(response);
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return { client, screen: render(TasksHarness, { client }) };
+	return { client, screen: render(TasksHarness, { client, ...props }) };
 }
+
+// Sunday 2026-11-29, 15:00 in UTC; the Panel is pinned to en-US and UTC.
+const PIN = { now: new Date('2026-11-29T15:00:00Z'), locale: 'en-US', timeZone: 'UTC' };
+
+const one = (extra: Record<string, unknown>) =>
+	Promise.resolve(
+		Response.json({
+			configured: true,
+			sections: [],
+			tasks: [{ id: 'a', content: 'Water plants', ...extra }]
+		})
+	);
+const due = (date: string, time?: string, recurring = false) => ({
+	due: { date, ...(time && { time }), recurring }
+});
 
 const tasksBody = (n: number) => ({
 	configured: true,
@@ -218,5 +233,115 @@ describe('Tasks Panel', () => {
 
 		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
 		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+	});
+
+	describe('Task row details', () => {
+		it('shows the description on one truncated, muted line', async () => {
+			const long = 'very long description '.repeat(40);
+			renderPanel(one({ description: long }), PIN);
+
+			await expect.element(page.getByText(/^very long description/)).toBeVisible();
+			const el = page.getByText(/^very long description/).element() as HTMLElement;
+			await vi.waitFor(() => expect(el.scrollWidth).toBeGreaterThan(el.clientWidth));
+			const style = getComputedStyle(el);
+			expect(style.textOverflow).toBe('ellipsis');
+			expect(style.whiteSpace).toBe('nowrap');
+			expect(el.getBoundingClientRect().height).toBeLessThan(40);
+			expect(el.className).toContain('text-muted');
+		});
+
+		it.each([
+			['2026-11-29', '19:00', 'Today 7 PM'],
+			['2026-11-29', '19:30', 'Today 7:30 PM'],
+			['2026-11-30', undefined, 'Tomorrow'],
+			['2026-11-28', undefined, 'Yesterday'],
+			['2026-12-01', undefined, 'Tue'],
+			['2026-12-05', undefined, 'Sat'],
+			['2026-12-06', undefined, 'Dec 6'],
+			['2026-12-12', undefined, 'Dec 12'],
+			['2026-11-20', undefined, 'Nov 20']
+		])('labels a due of %s %s as "%s"', async (date, time, label) => {
+			renderPanel(one(due(date, time)), PIN);
+
+			await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+		});
+
+		it('colours an overdue due as danger and any other as accent', async () => {
+			renderPanel(
+				Promise.resolve(
+					Response.json({
+						configured: true,
+						sections: [],
+						tasks: [
+							{ id: 'a', content: 'A', ...due('2026-11-28') },
+							{ id: 'b', content: 'B', ...due('2026-11-29') }
+						]
+					})
+				),
+				PIN
+			);
+
+			await expect.element(page.getByText('Yesterday')).toBeVisible();
+			const colour = (text: string) => page.getByText(text).element().parentElement!.className;
+			expect(colour('Yesterday')).toMatch(/text-danger/);
+			expect(colour('Today')).toMatch(/text-accent/);
+		});
+
+		it('precedes the due with ↻ only on a recurring Task', async () => {
+			renderPanel(
+				Promise.resolve(
+					Response.json({
+						configured: true,
+						sections: [],
+						tasks: [
+							{ id: 'a', content: 'A', ...due('2026-11-30', undefined, true) },
+							{ id: 'b', content: 'B', ...due('2026-12-12') }
+						]
+					})
+				),
+				PIN
+			);
+
+			await expect.element(page.getByText('Tomorrow')).toBeVisible();
+			const rows = page.getByRole('listitem');
+			expect(rows.nth(0).element().textContent).toContain('↻');
+			expect(rows.nth(1).element().textContent).not.toContain('↻');
+		});
+
+		it('shows each label as muted #label text', async () => {
+			renderPanel(one({ labels: ['home', 'urgent'] }), PIN);
+
+			await expect.element(page.getByText('#home')).toHaveClass(/text-muted/);
+			await expect.element(page.getByText('#urgent')).toHaveClass(/text-muted/);
+		});
+
+		it.each([
+			[4, '--color-p1'],
+			[3, '--color-p2'],
+			[2, '--color-p3'],
+			[1, '--color-muted'],
+			[undefined, '--color-muted']
+		])('rings the circle for API priority %s with %s', async (priority, token) => {
+			renderPanel(one(priority ? { priority } : {}), PIN);
+
+			await expect.element(page.getByText('Water plants')).toBeVisible();
+			const ring = document.querySelector('[data-priority-ring]') as HTMLElement;
+			const probe = document.createElement('i');
+			probe.style.color = `var(${token})`;
+			document.body.append(probe);
+			const expected = getComputedStyle(probe).color;
+			probe.remove();
+			expect(expected).not.toBe('');
+			expect(getComputedStyle(ring).borderTopColor).toBe(expected);
+		});
+
+		it('defines distinct p1–p3 tokens for Night mode to redefine', () => {
+			const root = getComputedStyle(document.documentElement);
+			const values = ['--color-p1', '--color-p2', '--color-p3'].map((t) =>
+				root.getPropertyValue(t).trim()
+			);
+			expect(values.every(Boolean)).toBe(true);
+			expect(new Set(values).size).toBe(3);
+		});
 	});
 });
