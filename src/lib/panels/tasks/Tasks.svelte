@@ -1,8 +1,10 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
 	import StaleIndicator, { STALE_TOP_PADDING } from '../StaleIndicator.svelte';
+	import { onDestroy } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { dueLabel } from './dueLabel';
-	import { createTasksQuery } from './query';
+	import { createTasksQuery, createCompleteMutation, UNDO_MS } from './query';
 
 	// All default to the Kiosk's own; tests pass them to pin the output.
 	let { locale, timeZone, now }: { locale?: string; timeZone?: string; now?: Date } = $props();
@@ -17,6 +19,49 @@
 	const list = $derived(data?.configured && 'tasks' in data ? data : undefined);
 	// Stale: the query errored while earlier data exists. Setup problems are never Stale.
 	const isStale = $derived(query.isError && !!list);
+
+	const complete = createCompleteMutation();
+
+	// Pending Tasks are client state keyed by id (taskId -> commit time), so a refetch
+	// mid-window keeps them struck. `sent` marks those whose window ended and whose
+	// mutation is in flight: they can no longer be undone.
+	let pending = $state<Record<string, number>>({});
+	let sent = $state<Record<string, true>>({});
+	const timers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+
+	function cancel(id: string) {
+		clearTimeout(timers.get(id));
+		timers.delete(id);
+		delete pending[id];
+	}
+
+	function tap(id: string) {
+		if (sent[id]) return;
+		if (id in pending) return cancel(id); // undo: nothing is sent
+		pending[id] = Date.now() + UNDO_MS;
+		timers.set(
+			id,
+			setTimeout(() => {
+				timers.delete(id);
+				sent[id] = true;
+				complete.mutate(id, {
+					onSettled: () => {
+						delete sent[id];
+						delete pending[id];
+					}
+				});
+			}, UNDO_MS)
+		);
+	}
+
+	// A pending Task that vanishes from a refetch was completed or deleted elsewhere: send nothing.
+	$effect(() => {
+		if (!list) return;
+		const ids = new Set(list.tasks.map((t) => t.id));
+		for (const id of Object.keys(pending)) if (!ids.has(id) && !sent[id]) cancel(id);
+	});
+
+	onDestroy(() => timers.forEach(clearTimeout));
 
 	const messages = {
 		'token-rejected': 'Todoist token rejected',
@@ -59,18 +104,29 @@
 					</li>
 				{/if}
 				{@const due = task.due && dueLabel(task.due, now ?? new Date(), locale, timeZone)}
+				{@const isPending = task.id in pending}
 				<li
-					class="flex shrink-0 gap-[3cqi] text-[5.5cqi] leading-tight"
+					class="flex shrink-0 gap-[2cqi] text-[5.5cqi] leading-tight"
 					style:margin-left="{task.depth * 1.25}rem"
 				>
-					<span
-						data-priority-ring
-						class="mt-[0.3em] size-[1em] shrink-0 rounded-full border-2 {(task.priority &&
-							RING[task.priority]) ||
-							'border-muted'}"
-					></span>
-					<div class="min-w-0 flex-1">
-						<div class="wrap-anywhere">{task.content}</div>
+					<button
+						type="button"
+						class="flex size-11 shrink-0 items-center justify-center"
+						aria-label={isPending ? 'Undo' : 'Complete'}
+						disabled={sent[task.id]}
+						onclick={() => tap(task.id)}
+					>
+						<span
+							data-priority-ring
+							class="flex size-6 items-center justify-center rounded-full border-2 {(task.priority &&
+								RING[task.priority]) ||
+								'border-muted'} {isPending ? 'bg-accent text-canvas' : ''}"
+						>
+							{#if isPending}<Check class="size-4" aria-hidden="true" />{/if}
+						</span>
+					</button>
+					<div class="min-w-0 flex-1 {isPending ? 'opacity-50' : ''}">
+						<div class="wrap-anywhere {isPending ? 'line-through' : ''}">{task.content}</div>
 						{#if task.description}
 							<div class="truncate text-[0.75em] text-muted">{task.description}</div>
 						{/if}
@@ -87,9 +143,30 @@
 								{/each}
 							</div>
 						{/if}
+						{#if isPending}
+							<p class="text-[3.5cqi] text-muted">Tap ✓ to undo</p>
+							<div class="h-1 w-full overflow-hidden rounded bg-muted/30" aria-hidden="true">
+								<div class="drain h-full bg-accent"></div>
+							</div>
+						{/if}
 					</div>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 </div>
+
+<style>
+	.drain {
+		animation: drain 5000ms linear forwards;
+		transform-origin: left;
+	}
+	@keyframes drain {
+		from {
+			transform: scaleX(1);
+		}
+		to {
+			transform: scaleX(0);
+		}
+	}
+</style>

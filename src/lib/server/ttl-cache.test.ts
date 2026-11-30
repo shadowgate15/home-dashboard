@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cached, cachedWithLastGood } from './ttl-cache';
+import { cached, cachedWithLastGood, invalidate } from './ttl-cache';
 
 const TTL = 10 * 60 * 1000;
 let n = 0;
@@ -57,6 +57,23 @@ describe('cached', () => {
 
 		expect(await cached(a, TTL, () => Promise.resolve('A'))).toBe('A');
 		expect(await cached(b, TTL, () => Promise.resolve('B'))).toBe('B');
+	});
+});
+
+describe('invalidate', () => {
+	it('makes the next read of that key reload, leaving other keys cached', async () => {
+		const a = freshKey();
+		const b = freshKey();
+		const loadA = vi.fn().mockResolvedValueOnce('a1').mockResolvedValueOnce('a2');
+		const loadB = vi.fn().mockResolvedValueOnce('b1').mockResolvedValueOnce('b2');
+		await cached(a, TTL, loadA);
+		await cached(b, TTL, loadB);
+
+		invalidate(a);
+
+		expect(await cached(a, TTL, loadA)).toBe('a2');
+		expect(await cached(b, TTL, loadB)).toBe('b1');
+		expect(loadB).toHaveBeenCalledTimes(1);
 	});
 });
 

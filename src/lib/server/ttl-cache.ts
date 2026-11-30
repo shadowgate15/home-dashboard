@@ -17,6 +17,11 @@ export async function cached<T>(key: string, ttlMs: number, loader: () => Promis
 	return value;
 }
 
+/** Drops a `cached` entry so the next read reloads. Other keys are untouched. */
+export function invalidate(key: string) {
+	entries.delete(key);
+}
+
 export type LastGood<T> = { value: T; stale: boolean; asOf: number };
 
 const lastGoods = new Map<string, { value: unknown; asOf: number }>();
