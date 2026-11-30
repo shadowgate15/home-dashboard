@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Calendar from '#lib/panels/calendar/Calendar.svelte';
 	import Clock from '#lib/panels/clock/Clock.svelte';
+	import Tasks from '#lib/panels/tasks/Tasks.svelte';
 	import Weather from '#lib/panels/weather/Weather.svelte';
 </script>
 
@@ -19,6 +20,8 @@
 	</section>
 	<section
 		aria-label="Tasks"
-		class="col-start-3 row-span-2 row-start-1 rounded-2xl bg-surface"
-	></section>
+		class="@container col-start-3 row-span-2 row-start-1 min-h-0 overflow-hidden rounded-2xl bg-surface"
+	>
+		<Tasks />
+	</section>
 </main>

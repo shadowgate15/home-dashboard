@@ -1,0 +1,467 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TasksResponse } from '#lib/panels/tasks/types.ts';
+import type { RequestHandler } from './$types';
+
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
+let GET: RequestHandler;
+const call = () => GET({} as Parameters<RequestHandler>[0]);
+const callJson = async () => (await call()).json() as Promise<TasksResponse>;
+
+const TTL = 20 * 1000;
+const BASE = 'https://api.todoist.com/api/v1';
+
+async function load(env: { TODOIST_API_TOKEN?: string } = { TODOIST_API_TOKEN: 'tok' }) {
+	vi.resetModules();
+	vi.doMock('$app/env/private', () => ({ TODOIST_API_TOKEN: undefined, ...env }));
+	({ GET } = await import('./+server'));
+}
+
+const page = (results: unknown[], next_cursor: string | null = null) =>
+	Response.json({ results, next_cursor });
+
+/** Routes Todoist calls by path; `pages` maps a cursor ('' for the first page) to a response. */
+function todoist(opts: {
+	projects?: { id: string; name: string }[];
+	taskPages?: Record<string, Response>;
+	sections?: { id: string; name: string; section_order?: number }[];
+}) {
+	fetchMock.mockImplementation((url) => {
+		const u = new URL(url);
+		const path = u.pathname.replace('/api/v1', '');
+		if (path === '/projects') {
+			return Promise.resolve(page(opts.projects ?? [{ id: 'p1', name: 'Dashboard' }]));
+		}
+		if (path === '/sections') return Promise.resolve(page(opts.sections ?? []));
+		if (path === '/tasks') {
+			return Promise.resolve(
+				(opts.taskPages ?? { '': page([]) })[u.searchParams.get('cursor') ?? ''].clone()
+			);
+		}
+		return Promise.resolve(new Response('not found', { status: 404 }));
+	});
+}
+
+const task = (
+	id: string,
+	content: string,
+	section_id: string | null = null,
+	extra: { parent_id?: string; child_order?: number; order_key?: string | null } = {}
+) => ({
+	id,
+	content,
+	section_id,
+	parent_id: null,
+	child_order: 0,
+	order_key: null,
+	...extra
+});
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	vi.setSystemTime(new Date('2026-11-29T15:00:00Z'));
+	fetchMock.mockReset();
+	vi.stubGlobal('fetch', fetchMock);
+	vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+
+describe('GET /api/tasks', () => {
+	it('answers { configured: false } without calling Todoist when there is no token', async () => {
+		await load({});
+
+		expect(await callJson()).toEqual({ configured: false });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('treats a blank token as no token', async () => {
+		await load({ TODOIST_API_TOKEN: '  ' });
+
+		expect(await callJson()).toEqual({ configured: false });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('reads the open Tasks of the project named exactly "Dashboard", with the bearer token', async () => {
+		await load();
+		todoist({
+			projects: [
+				{ id: 'x', name: 'Dashboard 2' },
+				{ id: 'y', name: 'dashboard' },
+				{ id: 'p9', name: 'Dashboard' }
+			],
+			taskPages: { '': page([task('t1', 'Buy milk')]) },
+			sections: [{ id: 's1', name: 'Today' }]
+		});
+
+		expect(await callJson()).toEqual({
+			configured: true,
+			sections: [],
+			tasks: [{ id: 't1', content: 'Buy milk', depth: 0, sectionId: null, parentId: null }]
+		});
+		const taskCall = fetchMock.mock.calls.find(([u]) => new URL(u).pathname.endsWith('/tasks'))!;
+		expect(new URL(taskCall[0]).searchParams.get('project_id')).toBe('p9');
+		expect(new Headers(taskCall[1]?.headers).get('Authorization')).toBe('Bearer tok');
+		expect(taskCall[0].startsWith(BASE)).toBe(true);
+		for (const [u] of fetchMock.mock.calls)
+			expect(new URL(u).searchParams.get('limit')).toBe('200');
+	});
+
+	const base = { depth: 0, sectionId: null, parentId: null };
+
+	it('maps priority, description and labels, omitting empty ones', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([
+					{
+						...task('t1', 'A', null, { child_order: 1 }),
+						priority: 4,
+						description: 'Details',
+						labels: ['home', 'urgent']
+					},
+					{
+						...task('t2', 'B', null, { child_order: 2 }),
+						priority: 1,
+						description: '',
+						labels: []
+					}
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{
+				id: 't1',
+				content: 'A',
+				...base,
+				priority: 4,
+				description: 'Details',
+				labels: ['home', 'urgent']
+			},
+			{ id: 't2', content: 'B', ...base, priority: 1 }
+		]);
+	});
+
+	it('maps a date-only, a timed and a recurring due', async () => {
+		await load();
+		const at = (n: number) => task(`t${n}`, `T${n}`, null, { child_order: n });
+		todoist({
+			taskPages: {
+				'': page([
+					{ ...at(1), due: { date: '2026-12-12', is_recurring: false } },
+					{ ...at(2), due: { date: '2026-11-30T19:00:00', is_recurring: false } },
+					{ ...at(3), due: { date: '2026-12-01', is_recurring: true } },
+					{ ...at(4), due: null }
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{ id: 't1', content: 'T1', ...base, due: { date: '2026-12-12', recurring: false } },
+			{
+				id: 't2',
+				content: 'T2',
+				...base,
+				due: { date: '2026-11-30', time: '19:00', recurring: false }
+			},
+			{ id: 't3', content: 'T3', ...base, due: { date: '2026-12-01', recurring: true } },
+			{ id: 't4', content: 'T4', ...base }
+		]);
+	});
+
+	it('passes a fixed-timezone (UTC) due through as an instant', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([
+					{ ...task('t1', 'A'), due: { date: '2026-12-01T03:00:00Z', is_recurring: false } }
+				])
+			}
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{
+				id: 't1',
+				content: 'A',
+				...base,
+				due: {
+					date: '2026-12-01',
+					time: '03:00',
+					instant: '2026-12-01T03:00:00Z',
+					recurring: false
+				}
+			}
+		]);
+	});
+
+	it('keeps the Section a Task sits in', async () => {
+		await load();
+		todoist({
+			sections: [{ id: 's1', name: 'S', section_order: 1 }],
+			taskPages: { '': page([task('t1', 'A', 's1')]) }
+		});
+
+		expect(((await callJson()) as { tasks: unknown[] }).tasks).toEqual([
+			{ id: 't1', content: 'A', depth: 0, sectionId: 's1', parentId: null }
+		]);
+	});
+
+	describe('display order', () => {
+		const ids = async () =>
+			((await callJson()) as { tasks: { id: string }[] }).tasks.map((t) => t.id);
+
+		it('puts Tasks outside any Section first, then each Section in section_order', async () => {
+			await load();
+			todoist({
+				sections: [
+					{ id: 's2', name: 'Later', section_order: 2 },
+					{ id: 's1', name: 'Soon', section_order: 1 }
+				],
+				taskPages: {
+					'': page([task('b', 'B', 's2'), task('a', 'A', 's1'), task('loose', 'Loose')])
+				}
+			});
+
+			expect(await ids()).toEqual(['loose', 'a', 'b']);
+			expect(((await callJson()) as { sections: unknown[] }).sections).toEqual([
+				{ id: 's1', name: 'Soon' },
+				{ id: 's2', name: 'Later' }
+			]);
+		});
+
+		it('sorts siblings by order_key, falling back to child_order', async () => {
+			await load();
+			todoist({
+				taskPages: {
+					'': page([
+						task('k3', 'K3', null, { order_key: 'c' }),
+						task('k1', 'K1', null, { order_key: 'a' }),
+						task('k2', 'K2', null, { order_key: 'b' }),
+						task('o2', 'O2', null, { order_key: null, child_order: 2 }),
+						task('o1', 'O1', null, { order_key: null, child_order: 1 })
+					])
+				}
+			});
+
+			// Without order_key on both sides the pair is compared by child_order, so the
+			// keyless Tasks (child_order 1, 2) sit among the keyed ones (child_order 0).
+			const order = await ids();
+			expect(order.indexOf('k1')).toBeLessThan(order.indexOf('k2'));
+			expect(order.indexOf('k2')).toBeLessThan(order.indexOf('k3'));
+			expect(order.indexOf('o1')).toBeLessThan(order.indexOf('o2'));
+		});
+
+		it('orders by child_order when no Task has an order_key', async () => {
+			await load();
+			todoist({
+				taskPages: {
+					'': page([
+						task('c', 'C', null, { child_order: 3 }),
+						task('a', 'A', null, { child_order: 1 }),
+						task('b', 'B', null, { child_order: 2 })
+					])
+				}
+			});
+
+			expect(await ids()).toEqual(['a', 'b', 'c']);
+		});
+
+		it('puts subtasks directly under their parent, depth-first, at three or more levels', async () => {
+			await load();
+			todoist({
+				taskPages: {
+					'': page([
+						task('g2', 'Great-grandchild', null, { parent_id: 'g1', child_order: 1 }),
+						task('top2', 'Top 2', null, { child_order: 2 }),
+						task('c2', 'Child 2', null, { parent_id: 'top1', child_order: 2 }),
+						task('g1', 'Grandchild', null, { parent_id: 'c1', child_order: 1 }),
+						task('top1', 'Top 1', null, { child_order: 1 }),
+						task('c1', 'Child 1', null, { parent_id: 'top1', child_order: 1 })
+					])
+				}
+			});
+
+			const body = (await callJson()) as {
+				tasks: { id: string; depth: number; parentId: string | null }[];
+			};
+			expect(body.tasks.map((t) => [t.id, t.depth, t.parentId])).toEqual([
+				['top1', 0, null],
+				['c1', 1, 'top1'],
+				['g1', 2, 'c1'],
+				['g2', 3, 'g1'],
+				['c2', 1, 'top1'],
+				['top2', 0, null]
+			]);
+		});
+
+		it('places a subtask under its parent, even when its own section_id differs', async () => {
+			await load();
+			todoist({
+				sections: [{ id: 's1', name: 'S', section_order: 1 }],
+				taskPages: {
+					'': page([task('p', 'Parent', 's1'), task('c', 'Child', null, { parent_id: 'p' })])
+				}
+			});
+
+			const body = (await callJson()) as { tasks: { id: string; sectionId: string | null }[] };
+			expect(body.tasks.map((t) => [t.id, t.sectionId])).toEqual([
+				['p', 's1'],
+				['c', 's1']
+			]);
+		});
+
+		it('keeps a Task whose parent is not in the list, as top level', async () => {
+			await load();
+			todoist({ taskPages: { '': page([task('o', 'Orphan', null, { parent_id: 'gone' })]) } });
+
+			const body = (await callJson()) as { tasks: { id: string; depth: number }[] };
+			expect(body.tasks).toMatchObject([{ id: 'o', depth: 0 }]);
+		});
+
+		it('shows a Task in a Section Todoist did not list outside any Section, not dropped', async () => {
+			await load();
+			todoist({ taskPages: { '': page([task('t', 'T', 'unknown')]) } });
+
+			expect(((await callJson()) as { tasks: unknown[] }).tasks).toMatchObject([
+				{ id: 't', sectionId: null }
+			]);
+		});
+
+		it('yields no header for a Section with no open Tasks', async () => {
+			await load();
+			todoist({
+				sections: [
+					{ id: 'empty', name: 'Empty', section_order: 1 },
+					{ id: 's2', name: 'Full', section_order: 2 }
+				],
+				taskPages: { '': page([task('a', 'A', 's2')]) }
+			});
+
+			expect(((await callJson()) as { sections: unknown[] }).sections).toEqual([
+				{ id: 's2', name: 'Full' }
+			]);
+		});
+	});
+
+	it('follows next_cursor through every page of Tasks', async () => {
+		await load();
+		todoist({
+			taskPages: {
+				'': page([task('t1', 'One')], 'c2'),
+				c2: page([task('t2', 'Two')], 'c3'),
+				c3: page([task('t3', 'Three')])
+			}
+		});
+
+		const body = (await callJson()) as { tasks: { id: string }[] };
+		expect(body.tasks.map((t) => t.id)).toEqual(['t1', 't2', 't3']);
+	});
+
+	it('follows next_cursor through every page of Sections', async () => {
+		await load();
+		fetchMock.mockImplementation((url) => {
+			const u = new URL(url);
+			const path = u.pathname.replace('/api/v1', '');
+			if (path === '/projects') return Promise.resolve(page([{ id: 'p1', name: 'Dashboard' }]));
+			if (path === '/sections') {
+				return Promise.resolve(
+					u.searchParams.get('cursor') === 'c2'
+						? page([{ id: 's2', name: 'Later', section_order: 2 }])
+						: page([{ id: 's1', name: 'Soon', section_order: 1 }], 'c2')
+				);
+			}
+			return Promise.resolve(page([task('t1', 'One', 's1'), task('t2', 'Two', 's2')]));
+		});
+
+		const body = (await callJson()) as { sections: { name: string }[] };
+		expect(body.sections.map((s) => s.name)).toEqual(['Soon', 'Later']);
+	});
+
+	it('finds the project on a later page of projects', async () => {
+		await load();
+		fetchMock.mockImplementation((url) => {
+			const u = new URL(url);
+			if (u.pathname.endsWith('/projects')) {
+				return Promise.resolve(
+					u.searchParams.get('cursor') === 'c2'
+						? page([{ id: 'p2', name: 'Dashboard' }])
+						: page([{ id: 'p1', name: 'Other' }], 'c2')
+				);
+			}
+			return Promise.resolve(page([]));
+		});
+
+		await callJson();
+
+		const taskCall = fetchMock.mock.calls.find(([u]) => new URL(u).pathname.endsWith('/tasks'))!;
+		expect(new URL(taskCall[0]).searchParams.get('project_id')).toBe('p2');
+	});
+
+	it('answers 200 project-missing when there is no project named "Dashboard"', async () => {
+		await load();
+		todoist({ projects: [{ id: 'p1', name: 'Other' }] });
+
+		const res = await call();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ configured: true, problem: 'project-missing' });
+		expect(console.error).toHaveBeenCalled();
+	});
+
+	it.each([401, 403])('answers 200 token-rejected when Todoist responds %i', async (status) => {
+		await load();
+		fetchMock.mockResolvedValue(new Response('nope', { status }));
+
+		const res = await call();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ configured: true, problem: 'token-rejected' });
+		expect(console.error).toHaveBeenCalled();
+	});
+
+	it.each([500, 503, 429])('answers an error status when Todoist responds %i', async (status) => {
+		await load();
+		fetchMock.mockResolvedValue(new Response('nope', { status }));
+
+		expect((await call()).status).toBe(502);
+	});
+
+	it('answers an error status on a network error', async () => {
+		await load();
+		fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+
+		expect((await call()).status).toBe(502);
+	});
+
+	it('caches a problem for 20 s, then heals on a later read', async () => {
+		await load();
+		fetchMock.mockResolvedValue(new Response('nope', { status: 401 }));
+		await call();
+		const calls = fetchMock.mock.calls.length;
+		await call();
+		expect(fetchMock).toHaveBeenCalledTimes(calls);
+
+		todoist({ taskPages: { '': page([task('t1', 'One')]) } });
+		vi.advanceTimersByTime(TTL + 1000);
+		const body = (await callJson()) as { tasks?: unknown[] };
+		expect(body.tasks).toHaveLength(1);
+	});
+
+	it('serves a second read within 20 s from the cache and calls Todoist again after', async () => {
+		await load();
+		todoist({ taskPages: { '': page([task('t1', 'One')]) } });
+		await call();
+		const calls = fetchMock.mock.calls.length;
+		expect(calls).toBeGreaterThan(0);
+
+		vi.advanceTimersByTime(TTL - 1000);
+		await call();
+		expect(fetchMock).toHaveBeenCalledTimes(calls);
+
+		vi.advanceTimersByTime(2000);
+		await call();
+		expect(fetchMock.mock.calls.length).toBe(calls * 2);
+	});
+});

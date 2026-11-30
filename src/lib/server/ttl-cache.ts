@@ -1,10 +1,13 @@
 type Entry = { value: unknown; expiresAt: number };
 
 const entries = new Map<string, Entry>();
+// Bumped by `invalidate`, so a load already in flight can't store a pre-invalidation value.
+const generations = new Map<string, number>();
 
 /**
  * In-memory TTL cache for Panel endpoints. Returns the cached value while it is
- * fresh, otherwise runs the loader and caches its result. A throwing loader
+ * fresh, otherwise runs the loader and caches its result, unless
+ * the key was invalidated while the loader ran. A throwing loader
  * caches nothing and its error propagates; an expired value is never served.
  */
 export async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
@@ -12,9 +15,18 @@ export async function cached<T>(key: string, ttlMs: number, loader: () => Promis
 	if (hit && Date.now() < hit.expiresAt) return hit.value as T;
 
 	entries.delete(key);
+	const generation = generations.get(key) ?? 0;
 	const value = await loader();
-	entries.set(key, { value, expiresAt: Date.now() + ttlMs });
+	if ((generations.get(key) ?? 0) === generation) {
+		entries.set(key, { value, expiresAt: Date.now() + ttlMs });
+	}
 	return value;
+}
+
+/** Drops a `cached` entry so the next read reloads. Other keys are untouched. */
+export function invalidate(key: string) {
+	entries.delete(key);
+	generations.set(key, (generations.get(key) ?? 0) + 1);
 }
 
 export type LastGood<T> = { value: T; stale: boolean; asOf: number };

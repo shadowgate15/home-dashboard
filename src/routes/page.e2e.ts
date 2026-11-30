@@ -250,3 +250,20 @@ test('keeps the page still when a busy day scrolls inside the Calendar Panel', a
 
 	await expectNoPageOverflow(page);
 });
+
+test('shows a long list of Tasks that scrolls inside the Tasks region', async ({ page }) => {
+	const tasks = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, content: `Chore ${i}` }));
+	await page.route('**/api/tasks', (route) =>
+		route.fulfill({ json: { configured: true, sections: [], tasks } })
+	);
+	await page.goto('/');
+
+	const region = page.getByRole('region', { name: 'Tasks' });
+	await expect(region).toContainText('Chore 0');
+	const scroller = region.locator('[data-scroll]');
+	expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+	await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+	await expect(region).toContainText('Chore 59');
+
+	await expectNoPageOverflow(page);
+});
