@@ -1,14 +1,14 @@
 import { page } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { QueryClient } from '@tanstack/svelte-query';
 import '../../../routes/layout.css';
 import TasksHarness from './TasksHarness.svelte';
 
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 
 beforeEach(() => {
-	fetchMock = vi.fn();
+	fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 	vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
@@ -150,5 +150,199 @@ describe('Tasks Panel', () => {
 
 		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
 		await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+	});
+});
+
+describe('completing a Task', () => {
+	type Row = { id: string; content: string };
+	let server: Row[];
+	let completeStatus: number;
+	const completes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+	const lists = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/tasks' && !init);
+
+	beforeEach(() => {
+		completeStatus = 204;
+		server = [
+			{ id: 'a', content: 'Alpha' },
+			{ id: 'b', content: 'Bravo' }
+		];
+		fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+			if (init?.method === 'POST') {
+				if (completeStatus === 204)
+					server = server.filter((r) => `/api/tasks/${r.id}/complete` !== url);
+				return Promise.resolve(new Response(null, { status: completeStatus }));
+			}
+			return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
+		});
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	async function mount() {
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const screen = render(TasksHarness, { client });
+		await expect.element(page.getByText('Alpha')).toBeVisible();
+		vi.useFakeTimers();
+		const { container, unmount } = await screen;
+		return { client, container, unmount };
+	}
+	const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+	const circle = (name: string) =>
+		page.getByRole('button', { name }).first().element() as HTMLElement;
+	const row = (container: HTMLElement, text: string) =>
+		[...container.querySelectorAll('li')].find((li) => li.textContent?.includes(text))!;
+
+	it('makes the circle a button of at least 44×44 named Complete', async () => {
+		await mount();
+
+		const box = circle('Complete').getBoundingClientRect();
+		expect(box.width).toBeGreaterThanOrEqual(44);
+		expect(box.height).toBeGreaterThanOrEqual(44);
+	});
+
+	it('strikes the row on tap and sends nothing; tapping again restores it, still sending nothing', async () => {
+		const { container } = await mount();
+
+		circle('Complete').click();
+		await tick(10);
+		expect(row(container, 'Alpha').querySelector('.line-through')).not.toBeNull();
+		expect(row(container, 'Alpha').textContent).toContain('Tap ✓ to undo');
+		expect(row(container, 'Alpha').querySelector('.drain')).not.toBeNull();
+
+		circle('Undo').click();
+		await tick(10);
+		expect(row(container, 'Alpha').querySelector('.line-through')).toBeNull();
+		await tick(10_000);
+		expect(completes()).toHaveLength(0);
+	});
+
+	it('sends exactly one request after 5 s and removes the Task', async () => {
+		const { container } = await mount();
+
+		circle('Complete').click();
+		await tick(4999);
+		expect(completes()).toHaveLength(0);
+		await tick(1);
+		await tick(50);
+
+		expect(completes()).toHaveLength(1);
+		expect(completes()[0][0]).toBe('/api/tasks/a/complete');
+		expect(container.textContent).not.toContain('Alpha');
+		expect(container.textContent).toContain('Bravo');
+	});
+
+	it('keeps the row struck through a refetch mid-window', async () => {
+		const { client, container } = await mount();
+
+		circle('Complete').click();
+		await tick(2000);
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+		await tick(50);
+
+		expect(lists().length).toBeGreaterThan(1);
+		expect(row(container, 'Alpha').querySelector('.line-through')).not.toBeNull();
+	});
+
+	it('sends nothing when the pending Task vanishes from a refetch', async () => {
+		const { client, container } = await mount();
+
+		circle('Complete').click();
+		await tick(2000);
+		server = [{ id: 'b', content: 'Bravo' }];
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+		await tick(50);
+		await tick(10_000);
+
+		expect(container.textContent).not.toContain('Alpha');
+		expect(completes()).toHaveLength(0);
+	});
+
+	it('refetches once, after the last of several overlapping completions settles', async () => {
+		await mount();
+		const gates: (() => void)[] = [];
+		fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+			if (init?.method !== 'POST') {
+				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
+			}
+			return new Promise((resolve) =>
+				gates.push(() => {
+					server = server.filter((r) => `/api/tasks/${r.id}/complete` !== url);
+					resolve(new Response(null, { status: 204 }));
+				})
+			);
+		});
+		const before = lists().length;
+
+		circle('Complete').click();
+		await tick(1000);
+		circle('Complete').click(); // Alpha is now Undo, so this is Bravo
+		await tick(5000);
+		expect(gates).toHaveLength(2);
+
+		gates[0]();
+		await tick(100);
+		expect(lists().length - before).toBe(0);
+		gates[1]();
+		await tick(100);
+
+		expect(lists().length - before).toBe(1);
+	});
+
+	it('restores the row with no Stale when completing fails twice', async () => {
+		completeStatus = 502;
+		const { container } = await mount();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		circle('Complete').click();
+		await tick(5000);
+		await tick(5000); // retry delay
+
+		expect(completes()).toHaveLength(2);
+		expect(container.textContent).toContain('Alpha');
+		expect(row(container, 'Alpha').querySelector('.line-through')).toBeNull();
+		expect(container.querySelector('[data-testid=stale-indicator]')).toBeNull();
+	});
+
+	it('still completes while the Panel is Stale', async () => {
+		const { client } = await mount();
+		fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+			init?.method === 'POST'
+				? Promise.resolve(new Response(null, { status: 204 }))
+				: Promise.resolve(new Response('x', { status: 502 }))
+		);
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+		await tick(50);
+
+		circle('Complete').click();
+		await tick(5000);
+		await tick(50);
+
+		expect(completes()).toHaveLength(1);
+	});
+
+	it('keeps the last Task visible through its window, then shows All done', async () => {
+		server = [{ id: 'a', content: 'Alpha' }];
+		const { container } = await mount();
+
+		circle('Complete').click();
+		await tick(4000);
+		expect(container.textContent).toContain('Alpha');
+		expect(container.textContent).not.toContain('All done');
+		await tick(1000);
+		await tick(50);
+
+		expect(container.textContent).toContain('All done');
+	});
+
+	it('sends nothing when unmounted mid-window', async () => {
+		const { unmount } = await mount();
+		circle('Complete').click();
+		await tick(2000);
+
+		await unmount();
+		await tick(10_000);
+
+		expect(completes()).toHaveLength(0);
 	});
 });
