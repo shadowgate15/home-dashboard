@@ -92,6 +92,30 @@ describe('startNightlyReload', () => {
 		expect(fetch).toHaveBeenCalledOnce();
 	});
 
+	it('does not check when the page is hidden, only once it is visible again', async () => {
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(new Response('down', { status: 503 }))
+			.mockResolvedValue(new Response('ok', { status: 200 }));
+		const visibility = vi.spyOn(document, 'visibilityState', 'get');
+		start(fetch);
+		await vi.advanceTimersByTimeAsync(15 * MINUTE);
+		expect(fetch).toHaveBeenCalledOnce();
+
+		// The screen turning off fires visibilitychange too. It must not cut the 5-minute wait short.
+		visibility.mockReturnValue('hidden');
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetch).toHaveBeenCalledOnce();
+
+		visibility.mockReturnValue('visible');
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(reload).toHaveBeenCalledOnce();
+		visibility.mockRestore();
+	});
+
 	it('does not reload on wake before 00:05', async () => {
 		start(healthy());
 

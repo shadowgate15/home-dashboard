@@ -54,8 +54,9 @@ export function startNightlyReload({
 	}
 
 	// Recomputed on wake: iOS suspends timers, so the deadline may already have passed.
+	// visibilitychange also fires as the screen turns off, which must not cut a retry short.
 	function sync() {
-		if (checking) return;
+		if (checking || document.visibilityState === 'hidden') return;
 		clearTimeout(timer);
 		timer = setTimeout(() => void attempt(), Math.max(0, deadline.getTime() - Date.now()));
 	}
