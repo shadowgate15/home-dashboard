@@ -29,15 +29,20 @@ export function startNightlyReload({
 	const deadline = nextReloadAt(new Date());
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
+	let check: AbortController | undefined;
+
+	// AbortController plus a timer rather than AbortSignal.timeout, which needs iOS 16.
 	async function healthy() {
+		check = new AbortController();
+		const timeout = setTimeout(() => check?.abort(), CHECK_TIMEOUT_MS);
 		try {
-			const res = await fetch('/healthz', {
-				cache: 'no-store',
-				signal: AbortSignal.timeout(CHECK_TIMEOUT_MS)
-			});
+			const res = await fetch('/healthz', { cache: 'no-store', signal: check.signal });
 			return res.status === 200;
 		} catch {
 			return false;
+		} finally {
+			clearTimeout(timeout);
+			check = undefined;
 		}
 	}
 
@@ -68,6 +73,7 @@ export function startNightlyReload({
 	return () => {
 		stopped = true;
 		clearTimeout(timer);
+		check?.abort();
 		document.removeEventListener('visibilitychange', sync);
 		window.removeEventListener('pageshow', sync);
 	};

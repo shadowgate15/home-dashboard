@@ -75,6 +75,29 @@ describe('startNightlyReload', () => {
 		}
 	);
 
+	it('treats a /healthz check that hangs for 10 s as a failure and retries', async () => {
+		// Never answers on its own: it only rejects once the caller aborts it.
+		const hang = (_: RequestInfo | URL, init?: RequestInit) =>
+			new Promise<Response>((_, reject) =>
+				init?.signal?.addEventListener('abort', () =>
+					reject(new DOMException('Aborted', 'AbortError'))
+				)
+			);
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockImplementationOnce(hang)
+			.mockResolvedValue(new Response('ok', { status: 200 }));
+		start(fetch);
+
+		await vi.advanceTimersByTimeAsync(15 * MINUTE + 10_000);
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(reload).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(5 * MINUTE);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
 	it('does nothing after cleanup, even with a check already in flight', async () => {
 		let answer!: (res: Response) => void;
 		const fetch = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
