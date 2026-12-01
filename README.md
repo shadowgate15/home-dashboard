@@ -19,7 +19,7 @@ Always-on behaviour:
 
 - Dark theme by default, with a scheduled **Night mode** that dims the screen overnight.
 - Each Panel polls on its own interval. If a fetch fails, the Panel keeps its last good data on screen and shows a **Stale** indicator.
-- The page does a full reload every night. This clears Safari's memory growth and picks up new deploys.
+- The page does a full reload at about 00:05 every night. This clears Safari's memory growth, picks up new deploys and applies date-driven changes such as a Seasonal theme. It reloads only once `/healthz` answers 200, retrying every 5 minutes, so a down server never leaves the iPad on Safari's error page. If the iPad slept through 00:05, it reloads as soon as the page is visible again.
 
 ## Stack
 

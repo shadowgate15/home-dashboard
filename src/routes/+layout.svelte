@@ -7,6 +7,7 @@
 	import { resolveSeasonalTheme } from '#lib/seasons/seasons.ts';
 	import { BACKGROUNDS } from '#lib/seasons/backgrounds.ts';
 	import Snow from '#lib/seasons/Snow.svelte';
+	import { startNightlyReload } from '#lib/nightly-reload.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -24,6 +25,9 @@
 		if (theme) root.dataset.season = theme.name;
 		else delete root.dataset.season;
 	});
+
+	// The Nightly reload: once a night, after /healthz answers. Its timer is sanctioned in CLAUDE.md.
+	$effect(() => startNightlyReload());
 
 	// One client for the whole app. Nothing is hydrated from SSR: the server renders only the shell.
 	const queryClient = new QueryClient({
