@@ -134,6 +134,33 @@ test.describe('Seasonal theme', () => {
 		expect(ratio).toBeGreaterThanOrEqual(7);
 	});
 
+	test('shows the New Year theme on Dec 30', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('html')).toHaveAttribute('data-season', 'new-year');
+		expect(await themeColor(page)).toBe('#0a0f24');
+
+		await expectNoPageOverflow(page);
+
+		// Panel text against the themed surface composited over the canvas.
+		const ratio = await page.evaluate(() => {
+			const lum = ([r, g, b]: number[]) => {
+				const f = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+				return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+			};
+			const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+			const section = document.querySelector('section[aria-label="Clock"]')!;
+			const [sr, sg, sb, sa = 1] = parse(getComputedStyle(section).backgroundColor);
+			const [cr, cg, cb] = parse(getComputedStyle(document.body).backgroundColor);
+			const bg = [sr, sg, sb].map((v, i) => v * sa + [cr, cg, cb][i] * (1 - sa));
+			const fg = parse(getComputedStyle(section.querySelector('time')!).color);
+			const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+			return (hi + 0.05) / (lo + 0.05);
+		});
+		expect(ratio).toBeGreaterThanOrEqual(7);
+	});
+
 	test('draws the Christmas background behind the Panels on Dec 10', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
 		await page.goto('/');
