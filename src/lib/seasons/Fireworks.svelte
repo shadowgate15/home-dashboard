@@ -1,31 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import type { EffectProps } from './seasons.ts';
+	import { fireworkShells } from './firework-shells.ts';
 
-	let {
-		count = 6,
-		size = 1,
-		speed = 1
-	}: { count?: number; size?: number; speed?: number } = $props();
+	let { count = 6, size = 1, speed = 1 }: EffectProps = $props();
 
-	const rand = (min: number, max: number) => min + Math.random() * (max - min);
 	const ANGLES = Array.from({ length: 12 }, (_, p) => (360 / 12) * p);
-	// Mostly gold and white, a little rose and ice blue. Kept here, not in the theme palette.
-	const COLORS = ['#f0d48a', '#f0d48a', '#ffffff', '#ffffff', '#f4a6b8', '#a9d8ff'];
 
 	// Generated once at mount. The animation is CSS only, so there is no JS loop or timer.
-	const shells = untrack(() =>
-		Array.from({ length: count }, (_, i) => {
-			const cycle = rand(4, 8) / speed;
-			return {
-				left: rand(10, 90),
-				top: rand(8, 40),
-				radius: rand(60, 110) * size,
-				color: COLORS[Math.floor(rand(0, COLORS.length))],
-				cycle,
-				delay: -(i / count) * cycle
-			};
-		})
-	);
+	const shells = untrack(() => fireworkShells({ count, size, speed }));
 </script>
 
 <div data-fireworks aria-hidden="true" class="fireworks">
@@ -80,7 +63,8 @@
 			display: none;
 		}
 	}
-	/* Bursts during the first quarter of the cycle, then stays dark until the next one. */
+	/* Bursts during the first quarter of the cycle, then stays dark until the next one.
+	   The final 1.15 × radius must match FADE_REACH in firework-shells.ts. */
 	@keyframes burst {
 		0% {
 			opacity: 1;
