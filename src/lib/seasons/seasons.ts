@@ -12,8 +12,10 @@ export type SeasonalTheme = {
 	palette: { '--color-canvas': string } & Record<string, string>;
 	/** Background key into backgrounds.ts, kept apart because env.ts imports this file outside the Svelte plugin. */
 	background?: BackgroundName;
-	/** Ambient effect. Snow count, size and speed default to 40, 1 and 1. */
-	effect?: { type: 'snow'; count?: number; size?: number; speed?: number };
+	/** Ambient effect. Snow count, size and speed default to 40, 1 and 1; fireworks to 6, 1 and 1. */
+	effect?:
+		| { type: 'snow'; count?: number; size?: number; speed?: number }
+		| { type: 'fireworks'; count?: number; size?: number; speed?: number };
 };
 
 export const SEASONAL_THEMES = [
@@ -36,7 +38,8 @@ export const SEASONAL_THEMES = [
 			'--color-surface': 'rgb(20 28 60 / 0.85)',
 			'--color-accent': '#f0d48a'
 		},
-		background: 'new-year'
+		background: 'new-year',
+		effect: { type: 'fireworks', count: 6, size: 1, speed: 1 }
 	}
 ] as const satisfies readonly SeasonalTheme[];
 

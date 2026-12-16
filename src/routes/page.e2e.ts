@@ -266,6 +266,47 @@ test.describe('Seasonal theme', () => {
 		await expect(flake).toHaveCSS('animation-play-state', 'paused');
 	});
 
+	test('shows fireworks behind the Panels on Dec 30', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-shell]')).toHaveCount(6);
+		const layer = await page.locator('[data-fireworks]').evaluate((el) => {
+			const s = getComputedStyle(el);
+			const main = getComputedStyle(document.querySelector('main')!);
+			return {
+				position: s.position,
+				pointerEvents: s.pointerEvents,
+				z: Number(s.zIndex),
+				mainZ: Number(main.zIndex),
+				ariaHidden: el.getAttribute('aria-hidden')
+			};
+		});
+		expect(layer.position).toBe('fixed');
+		expect(layer.pointerEvents).toBe('none');
+		expect(layer.ariaHidden).toBe('true');
+		expect(layer.z).toBeLessThan(layer.mainZ);
+
+		await expectNoPageOverflow(page);
+	});
+
+	test('hides the fireworks under Reduce Motion', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-fireworks]')).toBeHidden();
+	});
+
+	test('hides the fireworks while effects are paused', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-fireworks]')).toBeVisible();
+		await page.evaluate(() => (document.documentElement.dataset.effectsPaused = ''));
+		await expect(page.locator('[data-fireworks]')).toBeHidden();
+	});
+
 	test('shows the base look on Nov 28', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 10, 28, 12));
 		await page.goto('/');
