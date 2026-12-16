@@ -15,10 +15,10 @@ The Dashboard should look festive at set times of year (Christmas first) without
 
 ## Consequences
 
-- A new theme is a definition in `src/lib/seasons/seasons.ts` plus a token block in `layout.css`. A unit test guards the two staying in sync. A theme with a background also needs its own background component and an entry in `src/lib/seasons/backgrounds.ts`. That map lives apart from `seasons.ts` because `env.ts` imports `seasons.ts` outside the Svelte plugin, so `seasons.ts` can't import components.
+- A new theme is a definition in `src/lib/seasons/seasons.ts` plus a token block in `layout.css`. A unit test guards the two staying in sync. A theme with a background also needs its own background component and an entry in `src/lib/seasons/backgrounds.ts`. That map lives apart from `seasons.ts` because `env.ts` imports `seasons.ts` outside the Svelte plugin, so `seasons.ts` can't import components. A theme with an ambient effect also needs its effect component and an entry in `src/lib/seasons/effects.ts`, which lives apart from `seasons.ts` for the same reason.
 - The theme is chosen after mount, so the first paint shows the base look briefly.
 - Night mode needs no knowledge of individual themes.
 
 ## Pause hook
 
-Effects pause while `<html>` has the `data-effects-paused` attribute. Night mode sets it. Snow also pauses under `prefers-reduced-motion: reduce`.
+Effects pause while `<html>` has the `data-effects-paused` attribute. Night mode sets it. Snow also pauses under `prefers-reduced-motion: reduce`. An effect may hide itself while paused when a frozen frame would look broken: fireworks hide under both the attribute and Reduce Motion, while snow freezes in place.

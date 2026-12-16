@@ -6,7 +6,7 @@
 	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import { resolveSeasonalTheme } from '#lib/seasons/seasons.ts';
 	import { BACKGROUNDS } from '#lib/seasons/backgrounds.ts';
-	import Snow from '#lib/seasons/Snow.svelte';
+	import { EFFECTS } from '#lib/seasons/effects.ts';
 	import { startNightlyReload } from '#lib/nightly-reload.ts';
 	import type { LayoutProps } from './$types';
 
@@ -19,6 +19,7 @@
 	onMount(() => {
 		theme = resolveSeasonalTheme(new Date(), data.seasonalTheme);
 	});
+	const Effect = $derived(theme?.effect ? EFFECTS[theme.effect.type] : undefined);
 	const Background = $derived(theme?.background ? BACKGROUNDS[theme.background] : undefined);
 	$effect(() => {
 		const root = document.documentElement;
@@ -47,8 +48,8 @@
 {#if Background}
 	<Background />
 {/if}
-{#if theme?.effect?.type === 'snow'}
-	<Snow count={theme.effect.count} size={theme.effect.size} speed={theme.effect.speed} />
+{#if Effect && theme?.effect}
+	<Effect count={theme.effect.count} size={theme.effect.size} speed={theme.effect.speed} />
 {/if}
 
 <QueryClientProvider client={queryClient}>

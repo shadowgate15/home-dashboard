@@ -107,17 +107,9 @@ test.describe('Seasonal theme', () => {
 	const themeColor = (page: import('@playwright/test').Page) =>
 		page.locator('meta[name="theme-color"]').getAttribute('content');
 
-	test('shows the Christmas theme on Dec 10', async ({ page }) => {
-		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
-		await page.goto('/');
-
-		await expect(page.locator('html')).toHaveAttribute('data-season', 'christmas');
-		expect(await themeColor(page)).toBe('#0b2117');
-
-		await expectNoPageOverflow(page);
-
-		// Panel text against the themed surface composited over the canvas.
-		const ratio = await page.evaluate(() => {
+	/** Clock Panel text against the themed surface composited over the canvas (WCAG ratio). */
+	const clockContrastRatio = (page: Page) =>
+		page.evaluate(() => {
 			const lum = ([r, g, b]: number[]) => {
 				const f = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 				return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
@@ -131,7 +123,29 @@ test.describe('Seasonal theme', () => {
 			const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
 			return (hi + 0.05) / (lo + 0.05);
 		});
-		expect(ratio).toBeGreaterThanOrEqual(7);
+
+	test('shows the Christmas theme on Dec 10', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+		await page.goto('/');
+
+		await expect(page.locator('html')).toHaveAttribute('data-season', 'christmas');
+		expect(await themeColor(page)).toBe('#0b2117');
+
+		await expectNoPageOverflow(page);
+
+		expect(await clockContrastRatio(page)).toBeGreaterThanOrEqual(7);
+	});
+
+	test('shows the New Year theme on Dec 30', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('html')).toHaveAttribute('data-season', 'new-year');
+		expect(await themeColor(page)).toBe('#0a0f24');
+
+		await expectNoPageOverflow(page);
+
+		expect(await clockContrastRatio(page)).toBeGreaterThanOrEqual(7);
 	});
 
 	test('draws the Christmas background behind the Panels on Dec 10', async ({ page }) => {
@@ -155,6 +169,40 @@ test.describe('Seasonal theme', () => {
 		expect(box.trees).toBeGreaterThan(0);
 
 		// The Panels are the topmost thing at their centre, so the background sits behind them.
+		const clock = page.getByRole('region', { name: 'Clock' });
+		await expect(clock).toBeVisible();
+		expect(
+			await clock.evaluate((el) => {
+				const r = el.getBoundingClientRect();
+				const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+				return el.contains(top);
+			})
+		).toBe(true);
+		await expectNoPageOverflow(page);
+	});
+
+	test('draws the New Year skyline behind the Panels on Dec 30', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		const bg = page.getByTestId('season-background');
+		await expect(bg).toBeAttached();
+		const box = await bg.evaluate((el) => {
+			const s = getComputedStyle(el);
+			const r = el.getBoundingClientRect();
+			return {
+				position: s.position,
+				pointerEvents: s.pointerEvents,
+				w: r.width,
+				h: r.height,
+				skylines: el.querySelectorAll('[data-skyline]').length,
+				litWindows: el.querySelectorAll('[data-skyline] rect[fill="#f0d48a"]').length
+			};
+		});
+		expect(box).toMatchObject({ position: 'fixed', pointerEvents: 'none', w: 1180, h: 820 });
+		expect(box.skylines).toBe(1);
+		expect(box.litWindows).toBeGreaterThan(0);
+
 		const clock = page.getByRole('region', { name: 'Clock' });
 		await expect(clock).toBeVisible();
 		expect(
@@ -207,6 +255,50 @@ test.describe('Seasonal theme', () => {
 		await expect(flake).toHaveCSS('animation-play-state', 'paused');
 	});
 
+	test('shows fireworks behind the Panels on Dec 30', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-shell]')).toHaveCount(6);
+		const layer = await page.locator('[data-fireworks]').evaluate((el) => {
+			const s = getComputedStyle(el);
+			const main = getComputedStyle(document.querySelector('main')!);
+			return {
+				position: s.position,
+				pointerEvents: s.pointerEvents,
+				z: Number(s.zIndex),
+				mainZ: Number(main.zIndex),
+				ariaHidden: el.getAttribute('aria-hidden')
+			};
+		});
+		expect(layer.position).toBe('fixed');
+		expect(layer.pointerEvents).toBe('none');
+		expect(layer.ariaHidden).toBe('true');
+		expect(layer.z).toBeLessThan(layer.mainZ);
+
+		await expectNoPageOverflow(page);
+	});
+
+	test('hides the fireworks under Reduce Motion', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		// toBeHidden() also passes before the layer mounts, so wait for it to exist first.
+		await expect(page.locator('html')).toHaveAttribute('data-season', 'new-year');
+		await expect(page.locator('[data-shell]')).toHaveCount(6);
+		await expect(page.locator('[data-fireworks]')).toBeHidden();
+	});
+
+	test('hides the fireworks while effects are paused', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		await expect(page.locator('[data-fireworks]')).toBeVisible();
+		await page.evaluate(() => (document.documentElement.dataset.effectsPaused = ''));
+		await expect(page.locator('[data-fireworks]')).toBeHidden();
+	});
+
 	test('shows the base look on Nov 28', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 10, 28, 12));
 		await page.goto('/');
@@ -218,6 +310,20 @@ test.describe('Seasonal theme', () => {
 		expect(await themeColor(page)).toBe('#0c0c0c');
 		await expect(page.getByTestId('season-background')).toHaveCount(0);
 		await expect(page.locator('[data-flake]')).toHaveCount(0);
+		await expect(page.locator('[data-fireworks]')).toHaveCount(0);
+	});
+
+	test('shows the base look on Jan 2', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2027, 0, 2, 12));
+		await page.goto('/');
+
+		// Every check below is an absence that already holds before mount, so wait for the client.
+		await expect(page.getByRole('region', { name: 'Clock' }).locator('time')).not.toBeEmpty();
+
+		await expect(page.locator('html')).not.toHaveAttribute('data-season', /.*/);
+		expect(await themeColor(page)).toBe('#0c0c0c');
+		await expect(page.getByTestId('season-background')).toHaveCount(0);
+		await expect(page.locator('[data-fireworks]')).toHaveCount(0);
 	});
 });
 

@@ -1,5 +1,11 @@
 /** Keys into BACKGROUNDS in backgrounds.ts. */
-export type BackgroundName = 'christmas';
+export type BackgroundName = 'christmas' | 'new-year';
+
+/** Keys into EFFECTS in effects.ts. */
+export type EffectName = 'snow' | 'fireworks';
+
+/** Props every ambient effect component takes. Each effect sets its own defaults. */
+export type EffectProps = { count?: number; size?: number; speed?: number };
 
 export type SeasonalTheme = {
 	name: string;
@@ -12,8 +18,8 @@ export type SeasonalTheme = {
 	palette: { '--color-canvas': string } & Record<string, string>;
 	/** Background key into backgrounds.ts, kept apart because env.ts imports this file outside the Svelte plugin. */
 	background?: BackgroundName;
-	/** Ambient effect. Snow count, size and speed default to 40, 1 and 1. */
-	effect?: { type: 'snow'; count?: number; size?: number; speed?: number };
+	/** Ambient effect. Snow count, size and speed default to 40, 1 and 1; fireworks to 6, 1 and 1. */
+	effect?: { type: EffectName } & EffectProps;
 };
 
 export const SEASONAL_THEMES = [
@@ -27,6 +33,17 @@ export const SEASONAL_THEMES = [
 		},
 		background: 'christmas',
 		effect: { type: 'snow', count: 40, size: 1, speed: 1 }
+	},
+	{
+		name: 'new-year',
+		window: { from: '12-27', to: '01-01' },
+		palette: {
+			'--color-canvas': '#0a0f24',
+			'--color-surface': 'rgb(20 28 60 / 0.85)',
+			'--color-accent': '#f0d48a'
+		},
+		background: 'new-year',
+		effect: { type: 'fireworks', count: 6, size: 1, speed: 1 }
 	}
 ] as const satisfies readonly SeasonalTheme[];
 

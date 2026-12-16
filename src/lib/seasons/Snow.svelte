@@ -1,11 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import type { EffectProps } from './seasons.ts';
 
-	let {
-		count = 40,
-		size = 1,
-		speed = 1
-	}: { count?: number; size?: number; speed?: number } = $props();
+	let { count = 40, size = 1, speed = 1 }: EffectProps = $props();
 
 	const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
