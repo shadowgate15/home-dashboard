@@ -1,6 +1,12 @@
 /** Keys into BACKGROUNDS in backgrounds.ts. */
 export type BackgroundName = 'christmas' | 'new-year';
 
+/** Keys into EFFECTS in effects.ts. */
+export type EffectName = 'snow' | 'fireworks';
+
+/** Props every ambient effect component takes. Each effect sets its own defaults. */
+export type EffectProps = { count?: number; size?: number; speed?: number };
+
 export type SeasonalTheme = {
 	name: string;
 	/** Inclusive, 'MM-DD'. May wrap the year (e.g. 12-31 to 01-01). */
@@ -13,9 +19,7 @@ export type SeasonalTheme = {
 	/** Background key into backgrounds.ts, kept apart because env.ts imports this file outside the Svelte plugin. */
 	background?: BackgroundName;
 	/** Ambient effect. Snow count, size and speed default to 40, 1 and 1; fireworks to 6, 1 and 1. */
-	effect?:
-		| { type: 'snow'; count?: number; size?: number; speed?: number }
-		| { type: 'fireworks'; count?: number; size?: number; speed?: number };
+	effect?: { type: EffectName } & EffectProps;
 };
 
 export const SEASONAL_THEMES = [
