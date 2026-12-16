@@ -2,25 +2,32 @@
 // Window x is from the building's left edge; y is the window's bottom edge, up from the ground.
 export const VIEW_WIDTH = 1200;
 export const BAND_HEIGHT = 260;
-export type LitWindow = { x: number; y: number; size: number };
+/** Every lit window is a square this many units wide. */
+export const WINDOW_SIZE = 8;
+export type LitWindow = { x: number; y: number };
 export type Building = { x: number; width: number; height: number; windows: LitWindow[] };
 
-const w = (x: number, y: number): LitWindow => ({ x, y, size: 8 });
+const litWindow = (x: number, y: number): LitWindow => ({ x, y });
 
 export const buildings: Building[] = [
-	{ x: 0, width: 90, height: 120, windows: [w(20, 80)] },
-	{ x: 90, width: 70, height: 190, windows: [w(15, 140), w(40, 90)] },
+	{ x: 0, width: 90, height: 120, windows: [litWindow(20, 80)] },
+	{ x: 90, width: 70, height: 190, windows: [litWindow(15, 140), litWindow(40, 90)] },
 	{ x: 160, width: 110, height: 100, windows: [] },
-	{ x: 270, width: 80, height: 230, windows: [w(30, 200), w(50, 120), w(14, 60)] },
+	{
+		x: 270,
+		width: 80,
+		height: 230,
+		windows: [litWindow(30, 200), litWindow(50, 120), litWindow(14, 60)]
+	},
 	{ x: 350, width: 100, height: 140, windows: [] },
-	{ x: 450, width: 90, height: 170, windows: [w(60, 130)] },
-	{ x: 540, width: 70, height: 255, windows: [w(20, 220), w(40, 150)] },
-	{ x: 610, width: 120, height: 110, windows: [w(50, 70)] },
+	{ x: 450, width: 90, height: 170, windows: [litWindow(60, 130)] },
+	{ x: 540, width: 70, height: 255, windows: [litWindow(20, 220), litWindow(40, 150)] },
+	{ x: 610, width: 120, height: 110, windows: [litWindow(50, 70)] },
 	{ x: 730, width: 80, height: 200, windows: [] },
-	{ x: 810, width: 100, height: 150, windows: [w(25, 110), w(65, 60)] },
-	{ x: 910, width: 70, height: 240, windows: [w(30, 190)] },
+	{ x: 810, width: 100, height: 150, windows: [litWindow(25, 110), litWindow(65, 60)] },
+	{ x: 910, width: 70, height: 240, windows: [litWindow(30, 190)] },
 	{ x: 980, width: 110, height: 120, windows: [] },
-	{ x: 1090, width: 110, height: 180, windows: [w(30, 150), w(70, 90)] }
+	{ x: 1090, width: 110, height: 180, windows: [litWindow(30, 150), litWindow(70, 90)] }
 ];
 
 export const stars: { x: number; y: number; r: number }[] = [

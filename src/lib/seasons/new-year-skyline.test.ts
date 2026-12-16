@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BAND_HEIGHT, VIEW_WIDTH, buildings } from './new-year-skyline.ts';
+import { BAND_HEIGHT, VIEW_WIDTH, WINDOW_SIZE, buildings } from './new-year-skyline.ts';
 
 describe('new-year skyline', () => {
 	it('keeps every building inside the band and the view', () => {
@@ -15,8 +15,8 @@ describe('new-year skyline', () => {
 		for (const b of buildings) {
 			for (const w of b.windows) {
 				expect(w.x).toBeGreaterThanOrEqual(0);
-				expect(w.x + w.size).toBeLessThanOrEqual(b.width);
-				expect(w.y).toBeGreaterThanOrEqual(w.size);
+				expect(w.x + WINDOW_SIZE).toBeLessThanOrEqual(b.width);
+				expect(w.y).toBeGreaterThanOrEqual(WINDOW_SIZE);
 				expect(w.y).toBeLessThanOrEqual(b.height);
 			}
 		}
