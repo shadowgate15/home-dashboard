@@ -36,7 +36,7 @@ export const variables = defineEnvVars({
 	},
 	SEASONAL_THEME: {
 		description:
-			'Seasonal theme override: "auto" (default, follows the date), "off", or a theme name such as "christmas" to force it.',
+			'Seasonal theme override: "auto" (default, follows the date), "off", or a theme name such as "christmas" or "new-year" to force it.',
 		schema: parseSeasonalOverride
 	},
 	ICLOUD_USERNAME: {

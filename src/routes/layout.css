@@ -39,6 +39,12 @@
 	--color-accent: #e8c15a;
 }
 
+:root[data-season='new-year'] {
+	--color-canvas: #0a0f24;
+	--color-surface: rgb(20 28 60 / 0.85);
+	--color-accent: #f0d48a;
+}
+
 /* Safety net under Guided Access: never let the Kiosk scroll. The e2e scroll check still catches overflow. */
 html,
 body {

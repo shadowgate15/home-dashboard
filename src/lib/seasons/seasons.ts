@@ -27,6 +27,15 @@ export const SEASONAL_THEMES = [
 		},
 		background: 'christmas',
 		effect: { type: 'snow', count: 40, size: 1, speed: 1 }
+	},
+	{
+		name: 'new-year',
+		window: { from: '12-27', to: '01-01' },
+		palette: {
+			'--color-canvas': '#0a0f24',
+			'--color-surface': 'rgb(20 28 60 / 0.85)',
+			'--color-accent': '#f0d48a'
+		}
 	}
 ] as const satisfies readonly SeasonalTheme[];
 

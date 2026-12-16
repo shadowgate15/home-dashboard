@@ -19,7 +19,10 @@ describe('resolveSeasonalTheme with auto', () => {
 	it('is none on Nov 30', () => expect(nameOn(11, 30)).toBeUndefined());
 	it('is christmas on Dec 1', () => expect(nameOn(12, 1)).toBe('christmas'));
 	it('is christmas on Dec 26', () => expect(nameOn(12, 26)).toBe('christmas'));
-	it('is none on Dec 27', () => expect(nameOn(12, 27)).toBeUndefined());
+	it('is new-year on Dec 27', () => expect(nameOn(12, 27)).toBe('new-year'));
+	it('is new-year on Dec 31', () => expect(nameOn(12, 31)).toBe('new-year'));
+	it('is new-year on Jan 1', () => expect(nameOn(1, 1)).toBe('new-year'));
+	it('is none on Jan 2', () => expect(nameOn(1, 2)).toBeUndefined());
 
 	it('matches a window that wraps the year', () => {
 		const wrap = [fixture('newyear', '12-31', '01-01')];
@@ -69,6 +72,14 @@ describe('christmas definition', () => {
 		const christmas = SEASONAL_THEMES.find((t) => t.name === 'christmas')!;
 		expect(christmas.window).toEqual({ from: '12-01', to: '12-26' });
 		expect(christmas.palette['--color-canvas']).toBe('#0b2117');
+	});
+});
+
+describe('new-year definition', () => {
+	it('runs Dec 27 to Jan 1', () => {
+		const t = SEASONAL_THEMES.find((x) => x.name === 'new-year')!;
+		expect(t.window).toEqual({ from: '12-27', to: '01-01' });
+		expect(t.palette['--color-canvas']).toBe('#0a0f24');
 	});
 });
 
