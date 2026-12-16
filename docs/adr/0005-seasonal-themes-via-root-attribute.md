@@ -21,4 +21,4 @@ The Dashboard should look festive at set times of year (Christmas first) without
 
 ## Pause hook
 
-Effects pause while `<html>` has the `data-effects-paused` attribute. Night mode sets it. Snow also pauses under `prefers-reduced-motion: reduce`.
+Effects pause while `<html>` has the `data-effects-paused` attribute. Night mode sets it. Snow also pauses under `prefers-reduced-motion: reduce`. An effect may hide itself while paused when a frozen frame would look broken: fireworks hide under both the attribute and Reduce Motion, while snow freezes in place.
