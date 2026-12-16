@@ -194,6 +194,38 @@ test.describe('Seasonal theme', () => {
 		await expectNoPageOverflow(page);
 	});
 
+	test('draws the New Year skyline behind the Panels on Dec 30', async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+		await page.goto('/');
+
+		const bg = page.getByTestId('season-background');
+		await expect(bg).toBeAttached();
+		const box = await bg.evaluate((el) => {
+			const s = getComputedStyle(el);
+			const r = el.getBoundingClientRect();
+			return {
+				position: s.position,
+				pointerEvents: s.pointerEvents,
+				w: r.width,
+				h: r.height,
+				svgs: el.querySelectorAll('svg').length
+			};
+		});
+		expect(box).toMatchObject({ position: 'fixed', pointerEvents: 'none', w: 1180, h: 820 });
+		expect(box.svgs).toBeGreaterThan(0);
+
+		const clock = page.getByRole('region', { name: 'Clock' });
+		await expect(clock).toBeVisible();
+		expect(
+			await clock.evaluate((el) => {
+				const r = el.getBoundingClientRect();
+				const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+				return el.contains(top);
+			})
+		).toBe(true);
+		await expectNoPageOverflow(page);
+	});
+
 	test('shows falling snow behind the Panels on Dec 10', async ({ page }) => {
 		await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
 		await page.goto('/');

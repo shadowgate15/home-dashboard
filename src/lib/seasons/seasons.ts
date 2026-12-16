@@ -1,5 +1,5 @@
 /** Keys into BACKGROUNDS in backgrounds.ts. */
-export type BackgroundName = 'christmas';
+export type BackgroundName = 'christmas' | 'new-year';
 
 export type SeasonalTheme = {
 	name: string;
@@ -38,6 +38,7 @@ export const SEASONAL_THEMES = [
 			'--color-surface': 'rgb(20 28 60 / 0.85)',
 			'--color-accent': '#f0d48a'
 		},
+		background: 'new-year',
 		effect: { type: 'fireworks', count: 6, size: 1, speed: 1 }
 	}
 ] as const satisfies readonly SeasonalTheme[];
