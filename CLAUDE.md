@@ -7,7 +7,7 @@ This is a household Dashboard for one wall-mounted iPad (the Kiosk). It runs lan
 - **Touch only.** Interactive targets are at least 44×44pt. Every affordance works by tap, and none depends on hover or a keyboard. Configuration lives in env vars, not on-screen forms.
 - **One fixed viewport.** The Dashboard fits a landscape iPad viewport (about 1180×820) without scrolling. Panels sit in fixed grid slots.
 - **Glanceable.** Use large type and high contrast, dark-first, with a Night mode variant for every Panel.
-- **Long-running page.** The page stays open for days. Clean up every interval, listener and subscription. Rely on TanStack Query's polling and the Nightly reload rather than ad-hoc timers. The Clock's minute-boundary timer and the Nightly reload's timer (`src/lib/nightly-reload.ts`) are the only sanctioned unbounded ad-hoc timers. The Tasks Panel also has a bounded exception: its per-Task undo timers (5 s) and its "✓ Done · next …" flash (about 4 s). Each runs for a few seconds after a tap and is cleared on undo, on firing and on unmount.
+- **Long-running page.** The page stays open for days. Clean up every interval, listener and subscription. Rely on TanStack Query's polling and the Nightly reload rather than ad-hoc timers. The Clock's minute-boundary timer and the Nightly reload's timer (`src/lib/nightly-reload.ts`) are the only sanctioned unbounded ad-hoc timers. The Tasks Panel also has a bounded exception: its per-Task undo timers (5 s) and its "✓ Done · next …" flash (about 4 s). Each runs for a few seconds after a tap and is cleared on undo, on firing and on unmount. The Add sheet's idle timer (2 min) closes an abandoned sheet. It pauses while a save is in flight and is cleared on any touch, on close and on unmount.
 - **Target browser is iOS Safari.** Check that a web API is supported in Safari before using it.
 
 ## Adding a Panel
@@ -18,7 +18,7 @@ Client-only Panels such as Clock are only a component. A Panel that shows fetche
 2. A `@tanstack/svelte-query` query with its own `refetchInterval`.
 3. A component that renders the loading, data and Stale states. Stale means an error while earlier `data` exists, and the last good data stays visible.
 
-Secrets stay in server code. Add every new env var to `src/env.ts` and `.env.example`, since production reads them from the `dashboard-env` Kubernetes Secret. `pnpm build` validates env vars, so also give every required (non-optional) env var a placeholder value in the build-stage `RUN ... pnpm build` step of the `Dockerfile`, or the image build fails. Writes use `createMutation` with an optimistic update and rollback.
+Secrets stay in server code. Add every new env var to `src/env.ts` and `.env.example`, since production reads them from the `dashboard-env` Kubernetes Secret. `pnpm build` validates env vars, so also give every required (non-optional) env var a placeholder value in the build-stage `RUN ... pnpm build` step of the `Dockerfile`, or the image build fails. Writes use `createMutation` with an optimistic update and rollback, except Add, which keeps its sheet open until Todoist confirms and then puts the returned Task into the cache.
 
 ## Before finishing
 
