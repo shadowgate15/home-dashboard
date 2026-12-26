@@ -1,6 +1,6 @@
 import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { descendantIds, insertAdded, restoreRows } from './tree';
-import type { AddTaskRequest, TaskRow, TasksResponse } from './types';
+import type { AddFailure, AddTaskRequest, TaskRow, TasksResponse } from './types';
 
 export const TASKS_REFETCH_MS = 30 * 1000;
 export const TASKS_KEY = ['tasks'] as const;
@@ -62,22 +62,54 @@ export function createCompleteMutation() {
 	}));
 }
 
+const ADD_FAILURES = new Set<string>([
+	'upstream-unreachable',
+	'upstream-error',
+	'rate-limited',
+	'token-rejected',
+	'project-missing',
+	'section-missing',
+	'rejected'
+] satisfies AddFailure['reason'][]);
+
+/**
+ * Why an Add failed: the Host's reason, 'host-unreachable' when the Kiosk's own fetch threw,
+ * or 'unknown' for a reply that carries no reason.
+ */
+export class AddError extends Error {
+	constructor(
+		readonly reason: AddFailure['reason'] | 'host-unreachable' | 'unknown',
+		/** Only for 'rejected': Todoist's own error text. */
+		readonly detail?: string
+	) {
+		super(`Add failed: ${reason}`);
+	}
+}
+
 /**
  * Adds a Task. Not optimistic: the Task is shown only once Todoist confirms it. The returned
  * row then goes into the Tasks list where Todoist puts it, and the list is refetched for the
- * final order. A failure changes nothing in the cache. Retries are manual only.
+ * final order. A failure changes nothing in the cache; section-missing refetches it. Retries
+ * are manual only, and resend the same requestId.
  */
 export function createAddMutation() {
 	const client = useQueryClient();
-	return createMutation<TaskRow, Error, AddTaskRequest>(() => ({
+	return createMutation<TaskRow, AddError, AddTaskRequest>(() => ({
 		mutationFn: async (add) => {
-			const res = await fetch('/api/tasks', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(add)
-			});
-			if (res.status !== 201) throw new Error(`Add responded ${res.status}`);
-			return (await res.json()) as TaskRow;
+			let res: Response;
+			try {
+				res = await fetch('/api/tasks', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(add)
+				});
+			} catch {
+				throw new AddError('host-unreachable');
+			}
+			if (res.status === 201) return (await res.json()) as TaskRow;
+			const body = (await res.json().catch(() => undefined)) as Partial<AddFailure> | undefined;
+			const reason = body?.reason && ADD_FAILURES.has(body.reason) ? body.reason : 'unknown';
+			throw new AddError(reason, typeof body?.message === 'string' ? body.message : undefined);
 		},
 		onSuccess: async (row) => {
 			await client.cancelQueries({ queryKey: TASKS_KEY });
@@ -87,6 +119,10 @@ export function createAddMutation() {
 					: old
 			);
 			void client.invalidateQueries({ queryKey: TASKS_KEY });
+		},
+		onError: (err) => {
+			// The chosen Section was deleted in Todoist: refetch, so the sheet offers only live ones.
+			if (err.reason === 'section-missing') void client.invalidateQueries({ queryKey: TASKS_KEY });
 		}
 	}));
 }

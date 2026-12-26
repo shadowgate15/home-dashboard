@@ -4,7 +4,7 @@
 	import { onDestroy } from 'svelte';
 	import { DUE_CHIPS, chipDate, shortDate, type DueChip } from './dueChips';
 	import { portal } from './portal';
-	import { createAddMutation, newRequestId } from './query';
+	import { AddError, createAddMutation, newRequestId } from './query';
 	import { ADD_TITLE_MAX } from './types';
 
 	// The sheet is mounted per draft, so closing it discards the draft and resets every choice.
@@ -65,7 +65,21 @@
 		}
 	};
 	let saving = $state(false);
-	let failed = $state(false);
+	let failed = $state<AddError['reason']>();
+	let failedDetail = $state<string>();
+	// What each failure says. Setup problems offer only Cancel: retrying can't help.
+	const FAILURES: Record<AddError['reason'], { copy: string; retry: boolean }> = {
+		'host-unreachable': { copy: "Can't reach the Dashboard server", retry: true },
+		'upstream-unreachable': { copy: "Todoist isn't responding", retry: true },
+		'upstream-error': { copy: 'Todoist is having trouble', retry: true },
+		'rate-limited': { copy: 'Too many requests. Wait a moment.', retry: true },
+		'token-rejected': { copy: 'Todoist token rejected', retry: false },
+		'project-missing': { copy: 'Tasks project not found', retry: false },
+		'section-missing': { copy: 'That section no longer exists', retry: true },
+		rejected: { copy: 'Todoist rejected this Task', retry: true },
+		unknown: { copy: "Couldn't add the Task", retry: true }
+	};
+	const failure = $derived(failed && FAILURES[failed]);
 	const blank = $derived(!title.trim());
 	// Cancel stays tappable while adding. A reply that lands after it must not close a later draft.
 	let closed = false;
@@ -73,9 +87,9 @@
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
-		if (blank || saving) return;
+		if (blank || saving || (failure && !failure.retry)) return;
 		saving = true;
-		failed = false;
+		failed = failedDetail = undefined;
 		try {
 			await add.mutateAsync({
 				requestId,
@@ -85,8 +99,11 @@
 				sectionId
 			});
 			if (!closed) onclose();
-		} catch {
-			failed = true;
+		} catch (err) {
+			failed = err instanceof AddError ? err.reason : 'unknown';
+			failedDetail = err instanceof AddError ? err.detail : undefined;
+			// Its chip is gone once the Sections refetch; Try again files the Task under none.
+			if (failed === 'section-missing') sectionId = null;
 		} finally {
 			saving = false;
 		}
@@ -225,12 +242,12 @@
 		</fieldset>
 		<div class="flex items-center justify-end gap-3 px-6 pt-3 pb-4">
 			<div class="min-w-0 flex-1">
-				{#if failed}
+				{#if failure}
 					<p
 						role="alert"
-						class="rounded-xl border-2 border-danger/60 bg-danger/15 px-3 py-2 text-base font-semibold"
+						class="rounded-xl border-2 border-danger/60 bg-danger/15 px-3 py-2 text-base font-semibold wrap-anywhere"
 					>
-						Couldn't add the Task
+						{failure.copy}{failed === 'rejected' && failedDetail ? `: ${failedDetail}` : ''}
 					</p>
 				{/if}
 			</div>
@@ -241,13 +258,16 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={blank || saving}
-				class="min-h-12 min-w-40 rounded-xl bg-accent px-6 text-lg font-bold text-canvas disabled:bg-muted/30 disabled:text-muted"
-			>
-				{saving ? 'Adding…' : 'Add'}
-			</button>
+			{#if !failure || failure.retry}
+				<!-- Try again resends the same requestId, so it can't add the Task twice. -->
+				<button
+					type="submit"
+					disabled={blank || saving}
+					class="min-h-12 min-w-40 rounded-xl bg-accent px-6 text-lg font-bold text-canvas disabled:bg-muted/30 disabled:text-muted"
+				>
+					{saving ? 'Adding…' : failure ? 'Try again' : 'Add'}
+				</button>
+			{/if}
 		</div>
 	</form>
 </div>

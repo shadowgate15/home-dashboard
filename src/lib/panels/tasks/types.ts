@@ -44,3 +44,17 @@ export type AddTaskRequest = {
 	priority: 1 | 2 | 3 | 4;
 	sectionId: string | null;
 };
+
+/** Why the Host could not Add a Task. */
+export type AddFailure = {
+	reason:
+		| 'upstream-unreachable'
+		| 'upstream-error'
+		| 'rate-limited'
+		| 'token-rejected'
+		| 'project-missing'
+		| 'section-missing'
+		| 'rejected';
+	/** Only for 'rejected': Todoist's own short error text. */
+	message?: string;
+};
