@@ -494,7 +494,7 @@ describe('POST /api/tasks', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	/** Todoist for an Add: projects, then Sync's item_add, then the new Task by id. */
+	/** Todoist for an Add: projects, then Sync's item_add, then the added Task by id. */
 	function todoistAdd(
 		opts: {
 			projects?: () => Response;
