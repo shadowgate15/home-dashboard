@@ -174,16 +174,31 @@ export const GET: RequestHandler = async () => {
 	}
 };
 
+/** Whether `value` is a real calendar date written as `YYYY-MM-DD`. */
+function isCalendarDate(value: unknown): value is string {
+	if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const [y, m, d] = value.split('-').map(Number);
+	const date = new Date(Date.UTC(y, m - 1, d));
+	return date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
 /** The request body as an AddTaskRequest with its title trimmed, or undefined when it isn't one. */
 function parseAdd(body: unknown): AddTaskRequest | undefined {
 	if (typeof body !== 'object' || body === null) return undefined;
-	const { requestId, content, priority, sectionId } = body as Record<string, unknown>;
+	const { requestId, content, dueDate, priority, sectionId } = body as Record<string, unknown>;
 	const title = typeof content === 'string' ? content.trim() : '';
 	if (typeof requestId !== 'string' || !requestId) return undefined;
 	if (!title || title.length > ADD_TITLE_MAX) return undefined;
 	if (priority !== 1 && priority !== 2 && priority !== 3 && priority !== 4) return undefined;
 	if (sectionId !== null && typeof sectionId !== 'string') return undefined;
-	return { requestId, content: title, priority, sectionId };
+	if (dueDate !== undefined && !isCalendarDate(dueDate)) return undefined;
+	return {
+		requestId,
+		content: title,
+		...(dueDate !== undefined && { dueDate }),
+		priority,
+		sectionId
+	};
 }
 
 /** Todoist's uuid and temp_id are both the Kiosk's requestId, so a resent Add is applied once. */
@@ -203,7 +218,8 @@ async function addTask(token: string, add: AddTaskRequest) {
 						content: add.content,
 						project_id: project.id,
 						priority: add.priority,
-						section_id: add.sectionId
+						section_id: add.sectionId,
+						...(add.dueDate && { due: { date: add.dueDate } })
 					}
 				}
 			]

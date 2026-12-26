@@ -228,7 +228,13 @@
 		</div>
 	{/if}
 	{#if adding}
-		<AddSheet onclose={() => (adding = false)} />
+		<AddSheet
+			sections={list?.sections ?? []}
+			{locale}
+			{timeZone}
+			{now}
+			onclose={() => (adding = false)}
+		/>
 	{/if}
 </div>
 
