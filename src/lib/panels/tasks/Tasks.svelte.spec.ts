@@ -1,4 +1,4 @@
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { QueryClient } from '@tanstack/svelte-query';
@@ -818,6 +818,286 @@ describe('completing a Task', () => {
 			const before = vi.getTimerCount();
 			await unmount();
 			expect(vi.getTimerCount()).toBeLessThan(before);
+		});
+	});
+});
+
+describe('adding a Task', () => {
+	const addButton = () => page.getByRole('button', { name: 'Add Task', exact: true });
+
+	describe.each([
+		['the list', Response.json(tasksBody(2)), 'Task number 0'],
+		['All done', Response.json(tasksBody(0)), 'All done']
+	])('in %s', (_state, body, shown) => {
+		it('shows a full-width "+ Add Task" button at least 44pt tall, pinned below the list', async () => {
+			const { screen } = renderPanel(Promise.resolve(body.clone()));
+
+			await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+			await expect.element(addButton()).toBeVisible();
+			const box = addButton().element().getBoundingClientRect();
+			const panel = (await screen).container.firstElementChild!.getBoundingClientRect();
+			expect(box.height).toBeGreaterThanOrEqual(44);
+			expect(box.width).toBeGreaterThan(panel.width * 0.85);
+			expect(panel.bottom - box.bottom).toBeLessThan(30);
+		});
+	});
+
+	it('keeps the button pinned below a long list that scrolls', async () => {
+		const { screen } = renderPanel(Promise.resolve(Response.json(tasksBody(60))));
+
+		await expect.element(addButton()).toBeVisible();
+		const scroller = (await screen).container.querySelector('[data-scroll]') as HTMLElement;
+		expect(scroller.contains(addButton().element())).toBe(false);
+		expect(addButton().element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			scroller.getBoundingClientRect().bottom
+		);
+	});
+
+	it('keeps the button while Stale', async () => {
+		fetchMock.mockResolvedValueOnce(Response.json(tasksBody(2)));
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		void render(TasksHarness, { client });
+		await expect.element(addButton()).toBeVisible();
+
+		fetchMock.mockResolvedValue(new Response('x', { status: 502 }));
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		await expect.element(addButton()).toBeVisible();
+	});
+
+	it.each([
+		['not set up', { configured: false }, 'Tasks not set up'],
+		['token-rejected', { configured: true, problem: 'token-rejected' }, 'Todoist token rejected'],
+		['project-missing', { configured: true, problem: 'project-missing' }, 'Tasks project not found']
+	])('hides the button when %s', async (_state, body, message) => {
+		renderPanel(Promise.resolve(Response.json(body)));
+
+		await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+		await expect.element(addButton()).not.toBeInTheDocument();
+	});
+
+	describe('the Add sheet', () => {
+		const sheet = () => page.getByRole('form', { name: 'Add Task' });
+		const title = () => page.getByRole('textbox', { name: 'Task name' });
+		const submit = () => page.getByRole('button', { name: 'Add', exact: true });
+
+		async function open() {
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const screen = render(TasksHarness, { client });
+			await addButton().click();
+			await expect.element(sheet()).toBeVisible();
+			return { client, screen };
+		}
+
+		beforeEach(() => {
+			fetchMock.mockImplementation(() => Promise.resolve(Response.json(tasksBody(1))));
+		});
+
+		it('opens near full width at the top of the screen, with the title field focused', async () => {
+			await open();
+
+			const box = sheet().element().getBoundingClientRect();
+			expect(box.top).toBeGreaterThanOrEqual(0);
+			expect(box.bottom).toBeLessThanOrEqual(420);
+			expect(box.width).toBeGreaterThan(window.innerWidth * 0.9);
+			const input = title().element() as HTMLInputElement;
+			await vi.waitFor(() => expect(document.activeElement).toBe(input));
+			expect(input.placeholder).toBe('What needs doing?');
+			expect(input.enterKeyHint).toBe('go');
+			expect(input.maxLength).toBe(2048);
+		});
+
+		it('dims the Dashboard behind the sheet', async () => {
+			await open();
+
+			const backdrop = document.querySelector('[data-add-backdrop]') as HTMLElement;
+			const box = backdrop.getBoundingClientRect();
+			expect(box.width).toBe(window.innerWidth);
+			expect(box.height).toBe(window.innerHeight);
+			expect(getComputedStyle(backdrop).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+		});
+
+		it('disables Add while the title is blank or only spaces', async () => {
+			await open();
+
+			await expect.element(submit()).toBeDisabled();
+			await title().fill('   ');
+			await expect.element(submit()).toBeDisabled();
+			await title().fill('Buy milk');
+			await expect.element(submit()).toBeEnabled();
+		});
+
+		it('makes Cancel and Add at least 44×44pt', async () => {
+			await open();
+			await title().fill('Buy milk');
+
+			for (const name of ['Cancel', 'Add']) {
+				const box = page
+					.getByRole('button', { name, exact: true })
+					.element()
+					.getBoundingClientRect();
+				expect(box.width).toBeGreaterThanOrEqual(44);
+				expect(box.height).toBeGreaterThanOrEqual(44);
+			}
+		});
+
+		it('does nothing on a tap on the dimmed Dashboard', async () => {
+			await open();
+			await title().fill('Buy milk');
+
+			await page.elementLocator(document.querySelector('[data-add-backdrop]')!).click({
+				position: { x: 20, y: 600 }
+			});
+
+			await expect.element(sheet()).toBeVisible();
+			await expect.element(title()).toHaveValue('Buy milk');
+		});
+
+		it('closes on Cancel and discards the draft, sending nothing', async () => {
+			await open();
+			await title().fill('Buy milk');
+
+			await page.getByRole('button', { name: 'Cancel' }).click();
+
+			await expect.element(sheet()).not.toBeInTheDocument();
+			expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+			await addButton().click();
+			await expect.element(title()).toHaveValue('');
+		});
+
+		describe('submitting', () => {
+			const added = {
+				id: 'new1',
+				content: 'Buy milk',
+				depth: 0,
+				sectionId: null,
+				parentId: null
+			};
+			let reply: (res: Response) => void;
+			let lists: Promise<Response>[];
+			const adds = () =>
+				fetchMock.mock.calls.filter(
+					([url, init]) => url === '/api/tasks' && init?.method === 'POST'
+				);
+
+			beforeEach(() => {
+				lists = [Promise.resolve(Response.json(tasksBody(1)))];
+				fetchMock.mockImplementation((_url, init) => {
+					if (init?.method === 'POST') return new Promise((resolve) => (reply = resolve));
+					// Every later read hangs, so anything shown came from the Add's own reply.
+					return lists.shift() ?? new Promise(() => {});
+				});
+			});
+
+			it('sends the trimmed title at p4 with no Section when Return is pressed', async () => {
+				await open();
+				await title().fill('  Buy milk  ');
+
+				await userEvent.keyboard('{Enter}');
+
+				await vi.waitFor(() => expect(adds()).toHaveLength(1));
+				const [, init] = adds()[0];
+				expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json' });
+				const { requestId, ...rest } = JSON.parse(init!.body as string) as Record<string, unknown>;
+				expect(requestId).toMatch(
+					/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+				);
+				expect(rest).toEqual({ content: 'Buy milk', priority: 1, sectionId: null });
+			});
+
+			it('sends nothing when Return is pressed on a blank title', async () => {
+				await open();
+
+				await userEvent.keyboard('{Enter}');
+
+				await expect.element(sheet()).toBeVisible();
+				expect(adds()).toHaveLength(0);
+			});
+
+			it('reads "Adding…" and locks the title while waiting', async () => {
+				await open();
+				await title().fill('Buy milk');
+
+				await submit().click();
+
+				const adding = page.getByRole('button', { name: 'Adding…' });
+				await expect.element(adding).toBeDisabled();
+				await expect.element(title()).toBeDisabled();
+				await expect.element(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+				await expect.element(sheet()).toBeVisible();
+			});
+
+			it('shows the new row before any refetch, closes the sheet and resets the form', async () => {
+				const { client } = await open();
+				await title().fill('Buy milk');
+				await submit().click();
+				await vi.waitFor(() => expect(adds()).toHaveLength(1));
+
+				reply(Response.json(added, { status: 201 }));
+
+				await expect.element(sheet()).not.toBeInTheDocument();
+				await expect.element(page.getByText('Buy milk')).toBeVisible();
+				await expect.element(page.getByText('Task number 0')).toBeVisible();
+				const order = [...document.querySelectorAll('li')].map((li) => li.textContent?.trim());
+				expect(order).toEqual(['Task number 0', 'Buy milk']);
+				// …and asks for a fresh list, for Todoist's final order.
+				await vi.waitFor(() =>
+					expect(client.getQueryState(['tasks'])?.fetchStatus).toBe('fetching')
+				);
+				await addButton().click();
+				await expect.element(title()).toHaveValue('');
+			});
+
+			it('keeps the sheet open with the draft and a message when the Add fails', async () => {
+				await open();
+				await title().fill('Buy milk');
+				await submit().click();
+				await vi.waitFor(() => expect(adds()).toHaveLength(1));
+
+				reply(Response.json({ error: 'Could not add the Task' }, { status: 502 }));
+
+				await expect.element(page.getByRole('alert')).toHaveTextContent("Couldn't add the Task");
+				await expect.element(sheet()).toBeVisible();
+				await expect.element(title()).toHaveValue('Buy milk');
+				await expect.element(title()).toBeEnabled();
+				await expect.element(submit()).toBeEnabled();
+				const rows = [...document.querySelectorAll('li')].map((li) => li.textContent?.trim());
+				expect(rows).toEqual(['Task number 0']);
+			});
+
+			it('leaves a new draft open when an Add cancelled mid-flight later succeeds', async () => {
+				await open();
+				await title().fill('Buy milk');
+				await submit().click();
+				await vi.waitFor(() => expect(adds()).toHaveLength(1));
+				const first = reply;
+
+				await page.getByRole('button', { name: 'Cancel' }).click();
+				await expect.element(sheet()).not.toBeInTheDocument();
+				await addButton().click();
+				await title().fill('Walk dog');
+				first(Response.json(added, { status: 201 }));
+
+				await expect.element(page.getByText('Buy milk')).toBeVisible();
+				await expect.element(sheet()).toBeVisible();
+				await expect.element(title()).toHaveValue('Walk dog');
+			});
+
+			it('keeps the sheet open with the draft when the Host cannot be reached', async () => {
+				await open();
+				await title().fill('Buy milk');
+				fetchMock.mockImplementation((_url, init) =>
+					init?.method === 'POST'
+						? Promise.reject(new TypeError('Load failed'))
+						: new Promise(() => {})
+				);
+
+				await submit().click();
+
+				await expect.element(page.getByRole('alert')).toBeVisible();
+				await expect.element(title()).toHaveValue('Buy milk');
+			});
 		});
 	});
 });

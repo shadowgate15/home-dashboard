@@ -28,3 +28,17 @@ export type TasksResponse =
 	| { configured: false }
 	| { configured: true; problem: 'token-rejected' | 'project-missing' }
 	| { configured: true; sections: { id: string; name: string }[]; tasks: TaskRow[] };
+
+/** The longest title an Add accepts. Todoist silently cuts a longer one to this length. */
+export const ADD_TITLE_MAX = 2048;
+
+/** The Kiosk's request to Add a Task. */
+export type AddTaskRequest = {
+	/** One per draft, so a repeated attempt is applied at most once. */
+	requestId: string;
+	/** Trimmed and non-empty. */
+	content: string;
+	/** Todoist's API priority: 4 is p1, 1 (the default) is p4. */
+	priority: 1 | 2 | 3 | 4;
+	sectionId: string | null;
+};
