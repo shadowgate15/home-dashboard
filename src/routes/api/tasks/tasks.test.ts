@@ -638,6 +638,49 @@ describe('POST /api/tasks', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
+	const sentArgs = () =>
+		(
+			JSON.parse(syncCall()[1]!.body as string) as {
+				commands: { args: Record<string, unknown> }[];
+			}
+		).commands[0].args;
+
+	it('passes the due date, priority and Section on to Todoist', async () => {
+		await load();
+		todoistAdd();
+
+		await add({ ...addBody, dueDate: '2026-12-28', priority: 4, sectionId: 's-groceries' });
+
+		expect(sentArgs()).toEqual({
+			content: 'Buy milk',
+			project_id: 'p1',
+			priority: 4,
+			section_id: 's-groceries',
+			due: { date: '2026-12-28' }
+		});
+	});
+
+	it('sends no due when the Add has no due date', async () => {
+		await load();
+		todoistAdd();
+
+		await add();
+
+		expect(sentArgs()).not.toHaveProperty('due');
+	});
+
+	it.each([
+		['a due date that is not YYYY-MM-DD', 'next monday'],
+		['an impossible due date', '2026-13-45'],
+		['a non-string due date', 20261228]
+	])('answers 400 without calling Todoist for %s', async (_name, dueDate) => {
+		await load();
+		todoistAdd();
+
+		expect((await add({ ...addBody, dueDate })).status).toBe(400);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it('trims the title before sending it', async () => {
 		await load();
 		todoistAdd();

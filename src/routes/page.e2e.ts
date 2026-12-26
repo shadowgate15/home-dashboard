@@ -374,12 +374,17 @@ test('shows a long list of Tasks that scrolls inside the Tasks region', async ({
 	await expectNoPageOverflow(page);
 });
 
-test('opens the Add sheet from "+ Add Task" inside the top of the viewport without scrolling', async ({
+test('opens the Add sheet from "+ Add Task", with every row, inside the top of the viewport without scrolling', async ({
 	page
 }) => {
 	await page.route('**/api/tasks', (route) =>
 		route.fulfill({
-			json: { configured: true, sections: [], tasks: [{ id: 't1', content: 'Chore' }] }
+			json: {
+				configured: true,
+				// Enough Sections that their chips must scroll sideways.
+				sections: Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, name: `Section ${i}` })),
+				tasks: [{ id: 't1', content: 'Chore' }]
+			}
 		})
 	);
 	await page.goto('/');
@@ -395,8 +400,21 @@ test('opens the Add sheet from "+ Add Task" inside the top of the viewport witho
 	const sheet = page.getByRole('form', { name: 'Add Task' });
 	await expect(sheet).toBeVisible();
 	await expect(page.getByRole('textbox', { name: 'Task name' })).toBeFocused();
+	await page.getByRole('radio', { name: 'Today' }).click();
 	const box = (await sheet.boundingBox())!;
 	expect(box.y).toBeGreaterThanOrEqual(0);
 	expect(box.y + box.height).toBeLessThanOrEqual(420);
+	for (const row of ['Due date', 'Priority', 'Section']) {
+		const group = sheet.getByRole('radiogroup', { name: row });
+		await expect(group).toBeVisible();
+		const r = (await group.boundingBox())!;
+		expect(r.x).toBeGreaterThanOrEqual(box.x);
+		expect(r.x + r.width).toBeLessThanOrEqual(box.x + box.width);
+		expect(r.y + r.height).toBeLessThanOrEqual(box.y + box.height);
+	}
+	for (const name of ['Cancel', 'Add']) {
+		const b = (await sheet.getByRole('button', { name, exact: true }).boundingBox())!;
+		expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height);
+	}
 	await expectNoPageOverflow(page);
 });

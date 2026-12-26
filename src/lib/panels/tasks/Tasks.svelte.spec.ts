@@ -882,15 +882,17 @@ describe('adding a Task', () => {
 		const title = () => page.getByRole('textbox', { name: 'Task name' });
 		const submit = () => page.getByRole('button', { name: 'Add', exact: true });
 
-		async function open() {
+		async function open(props: Record<string, unknown> = {}) {
 			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-			const screen = render(TasksHarness, { client });
+			const screen = render(TasksHarness, { client, ...props });
 			await addButton().click();
 			await expect.element(sheet()).toBeVisible();
 			return { client, screen };
 		}
 
-		beforeEach(() => {
+		beforeEach(async () => {
+			// The Kiosk's landscape viewport, so the chip rows wrap as they do on the wall.
+			await page.viewport(1180, 820);
 			fetchMock.mockImplementation(() => Promise.resolve(Response.json(tasksBody(1))));
 		});
 
@@ -1098,6 +1100,323 @@ describe('adding a Task', () => {
 				await expect.element(page.getByRole('alert')).toBeVisible();
 				await expect.element(title()).toHaveValue('Buy milk');
 			});
+
+			/** Adds "Buy milk" and returns the body sent, without its requestId. */
+			async function sent() {
+				await title().fill('Buy milk');
+				await submit().click();
+				await vi.waitFor(() => expect(adds()).toHaveLength(1));
+				const body = JSON.parse(adds()[0][1]!.body as string) as Record<string, unknown>;
+				delete body.requestId;
+				return body;
+			}
+			const radio = (group: string, name: string) =>
+				page.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
+			const dueShown = () => page.getByTestId('due-shown');
+
+			describe('Due', () => {
+				// Each `now` is mid-afternoon on the Kiosk, pinned to UTC.
+				const WED = { ...PIN, now: new Date('2026-12-02T15:00:00Z') };
+				const SAT = { ...PIN, now: new Date('2026-12-05T15:00:00Z') };
+				const SUN = PIN; // Sunday 2026-11-29
+
+				it.each([
+					['Today', WED, '2026-12-02'],
+					['Tomorrow', WED, '2026-12-03'],
+					['This weekend', WED, '2026-12-05'],
+					['This weekend', SAT, '2026-12-05'],
+					['This weekend', SUN, '2026-11-29'],
+					['Next week', WED, '2026-12-07'],
+					['Next week', SAT, '2026-12-07'],
+					['Next week', SUN, '2026-11-30'],
+					['Tomorrow', { ...PIN, now: new Date('2026-12-31T15:00:00Z') }, '2027-01-01']
+				])('sends %s from %o as its date', async (chip, pin, date) => {
+					await open(pin);
+
+					await radio('Due date', chip).click();
+
+					await expect.element(radio('Due date', chip)).toHaveAttribute('aria-checked', 'true');
+					expect((await sent()).dueDate).toBe(date);
+				});
+
+				it("resolves the date in the Kiosk's own zone", async () => {
+					// 03:00 UTC on Thursday is still Wednesday evening in Chicago.
+					await open({
+						...PIN,
+						now: new Date('2026-12-03T03:00:00Z'),
+						timeZone: 'America/Chicago'
+					});
+
+					await radio('Due date', 'Today').click();
+
+					expect((await sent()).dueDate).toBe('2026-12-02');
+				});
+
+				it('shows the chosen date', async () => {
+					await open({ ...PIN, now: new Date('2026-12-02T15:00:00Z') });
+
+					await radio('Due date', 'This weekend').click();
+
+					await expect.element(dueShown()).toHaveTextContent('Sat, Dec 5');
+				});
+
+				it('sends a date chosen with Pick a date, and shows it on the chip', async () => {
+					await open(PIN);
+
+					await page.getByLabelText('Choose a date', { exact: true }).fill('2027-01-15');
+
+					await expect.element(dueShown()).toHaveTextContent('Fri, Jan 15');
+					await expect
+						.element(radio('Due date', 'Fri, Jan 15'))
+						.toHaveAttribute('aria-checked', 'true');
+					await expect.element(radio('Due date', 'Today')).toHaveAttribute('aria-checked', 'false');
+					expect((await sent()).dueDate).toBe('2027-01-15');
+				});
+
+				it('clears the chosen date, sending none', async () => {
+					await open(PIN);
+					await radio('Due date', 'Tomorrow').click();
+
+					await page.getByRole('button', { name: 'Clear due date' }).click();
+
+					await expect.element(dueShown()).toHaveTextContent('No date');
+					await expect
+						.element(radio('Due date', 'Tomorrow'))
+						.toHaveAttribute('aria-checked', 'false');
+					expect(await sent()).not.toHaveProperty('dueDate');
+				});
+
+				it('clears a picked date too', async () => {
+					await open(PIN);
+					await page.getByLabelText('Choose a date', { exact: true }).fill('2027-01-15');
+
+					await page.getByRole('button', { name: 'Clear due date' }).click();
+
+					await expect.element(radio('Due date', 'Pick a date')).toBeVisible();
+					expect(await sent()).not.toHaveProperty('dueDate');
+				});
+
+				it('clears the date when its chip is tapped again', async () => {
+					await open(PIN);
+					await radio('Due date', 'Today').click();
+
+					await radio('Due date', 'Today').click();
+
+					expect(await sent()).not.toHaveProperty('dueDate');
+				});
+
+				it('defaults to no date, with nothing to clear', async () => {
+					await open(PIN);
+
+					await expect.element(dueShown()).toHaveTextContent('No date');
+					await expect
+						.element(page.getByRole('button', { name: 'Clear due date' }))
+						.not.toBeInTheDocument();
+					for (const chip of ['Today', 'Tomorrow', 'This weekend', 'Next week', 'Pick a date']) {
+						await expect.element(radio('Due date', chip)).toHaveAttribute('aria-checked', 'false');
+					}
+				});
+			});
+
+			describe('Priority', () => {
+				it('defaults to p4, sent as API priority 1', async () => {
+					await open();
+
+					await expect.element(radio('Priority', 'p4')).toHaveAttribute('aria-checked', 'true');
+					expect((await sent()).priority).toBe(1);
+				});
+
+				it.each([
+					['p1', 4],
+					['p2', 3],
+					['p3', 2],
+					['p4', 1]
+				])('sends %s as API priority %i', async (chip, priority) => {
+					await open();
+
+					await radio('Priority', chip).click();
+
+					await expect.element(radio('Priority', chip)).toHaveAttribute('aria-checked', 'true');
+					expect((await sent()).priority).toBe(priority);
+				});
+
+				it.each([
+					['p1', 'border-p1'],
+					['p2', 'border-p2'],
+					['p3', 'border-p3'],
+					['p4', 'border-muted']
+				])("rings %s in the Panel's %s colour", async (chip, ring) => {
+					await open();
+
+					const el = radio('Priority', chip).element();
+					const swatch = el.querySelector('[data-ring]') as HTMLElement;
+					const probe = document.createElement('span');
+					probe.className = ring;
+					document.body.append(probe);
+					expect(getComputedStyle(swatch).borderColor).toBe(getComputedStyle(probe).borderColor);
+					probe.remove();
+				});
+			});
+
+			describe('Section', () => {
+				const sectioned = {
+					configured: true,
+					sections: [
+						{ id: 's-chores', name: 'Chores' },
+						// No open Tasks.
+						{ id: 's-groceries', name: 'Groceries' }
+					],
+					tasks: [{ id: 'c1', content: 'Sweep', depth: 0, sectionId: 's-chores', parentId: null }]
+				};
+				beforeEach(() => {
+					lists = [Promise.resolve(Response.json(sectioned))];
+				});
+
+				it('offers a chip for every Section, defaulting to none, sent as null', async () => {
+					await open();
+
+					const chips = page.getByRole('radiogroup', { name: 'Section' }).getByRole('radio');
+					await expect.element(chips.nth(2)).toBeVisible();
+					expect(chips.elements().map((c) => c.textContent?.trim())).toEqual([
+						'No Section',
+						'Chores',
+						'Groceries'
+					]);
+					await expect
+						.element(radio('Section', 'No Section'))
+						.toHaveAttribute('aria-checked', 'true');
+					expect((await sent()).sectionId).toBeNull();
+				});
+
+				it('files the Task into an empty Section, which then shows on the Panel', async () => {
+					await open();
+
+					await radio('Section', 'Groceries').click();
+					expect((await sent()).sectionId).toBe('s-groceries');
+					reply(Response.json({ ...added, sectionId: 's-groceries' }, { status: 201 }));
+
+					await expect.element(sheet()).not.toBeInTheDocument();
+					const header = page.getByText('Groceries', { exact: true });
+					await expect.element(header).toBeVisible();
+					const rows = [...document.querySelectorAll('li')].map((li) => li.textContent?.trim());
+					expect(rows.slice(-2)).toEqual(['Groceries', 'Buy milk']);
+				});
+
+				it('scrolls the Section chips sideways when there are many', async () => {
+					lists = [
+						Promise.resolve(
+							Response.json({
+								configured: true,
+								sections: Array.from({ length: 20 }, (_, i) => ({
+									id: `s${i}`,
+									name: `Section number ${i}`
+								})),
+								tasks: []
+							})
+						)
+					];
+					await open();
+
+					const row = page.getByRole('radiogroup', { name: 'Section' }).element() as HTMLElement;
+					expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
+					expect(getComputedStyle(row).overflowX).toBe('auto');
+					const box = sheet().element().getBoundingClientRect();
+					expect(box.bottom).toBeLessThanOrEqual(420);
+					expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+				});
+			});
+
+			it('sends every choice together', async () => {
+				lists = [
+					Promise.resolve(
+						Response.json({
+							configured: true,
+							sections: [{ id: 's-groceries', name: 'Groceries' }],
+							tasks: []
+						})
+					)
+				];
+				await open(PIN);
+
+				await radio('Due date', 'Tomorrow').click();
+				await radio('Priority', 'p2').click();
+				await radio('Section', 'Groceries').click();
+
+				expect(await sent()).toEqual({
+					content: 'Buy milk',
+					dueDate: '2026-11-30',
+					priority: 3,
+					sectionId: 's-groceries'
+				});
+			});
+
+			it('locks the chips while adding', async () => {
+				await open(PIN);
+				await sent();
+
+				await expect.element(radio('Due date', 'Today')).toBeDisabled();
+				await expect.element(page.getByLabelText('Choose a date', { exact: true })).toBeDisabled();
+				await expect.element(radio('Priority', 'p1')).toBeDisabled();
+				await expect.element(radio('Section', 'No Section')).toBeDisabled();
+			});
+
+			it.each([
+				['a successful Add', () => Promise.resolve(reply(Response.json(added, { status: 201 })))],
+				['Cancel', () => page.getByRole('button', { name: 'Cancel' }).click()]
+			])('resets every choice after %s', async (_name, finish) => {
+				lists = [
+					Promise.resolve(
+						Response.json({
+							configured: true,
+							sections: [{ id: 's-groceries', name: 'Groceries' }],
+							tasks: []
+						})
+					)
+				];
+				await open(PIN);
+				await radio('Due date', 'Tomorrow').click();
+				await radio('Priority', 'p1').click();
+				await radio('Section', 'Groceries').click();
+				await sent();
+
+				await finish();
+				await expect.element(sheet()).not.toBeInTheDocument();
+				await addButton().click();
+
+				await expect.element(dueShown()).toHaveTextContent('No date');
+				await expect.element(radio('Priority', 'p4')).toHaveAttribute('aria-checked', 'true');
+				await expect
+					.element(radio('Section', 'No Section'))
+					.toHaveAttribute('aria-checked', 'true');
+			});
+		});
+
+		it('makes every chip at least 44×44pt', async () => {
+			fetchMock.mockImplementation(() =>
+				Promise.resolve(
+					Response.json({
+						configured: true,
+						sections: [{ id: 's-x', name: 'X' }],
+						tasks: []
+					})
+				)
+			);
+			await open(PIN);
+			await page
+				.getByRole('radiogroup', { name: 'Due date' })
+				.getByRole('radio', { name: 'Today' })
+				.click();
+
+			const targets = [
+				...document.querySelectorAll('[role="radio"]'),
+				document.querySelector('[aria-label="Clear due date"]')!
+			];
+			expect(targets.length).toBe(5 + 4 + 2 + 1);
+			for (const el of targets) {
+				const box = el.getBoundingClientRect();
+				expect(box.width, el.textContent ?? '').toBeGreaterThanOrEqual(44);
+				expect(box.height, el.textContent ?? '').toBeGreaterThanOrEqual(44);
+			}
 		});
 	});
 });

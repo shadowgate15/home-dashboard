@@ -1,17 +1,69 @@
 <script lang="ts">
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import X from '@lucide/svelte/icons/x';
 	import { onDestroy } from 'svelte';
+	import { DUE_CHIPS, chipDate, shortDate, type DueChip } from './dueChips';
 	import { portal } from './portal';
 	import { createAddMutation, newRequestId } from './query';
 	import { ADD_TITLE_MAX } from './types';
 
-	// The sheet is mounted per draft, so closing it discards the draft.
-	let { onclose }: { onclose: () => void } = $props();
+	// The sheet is mounted per draft, so closing it discards the draft and resets every choice.
+	let {
+		onclose,
+		sections,
+		locale,
+		timeZone,
+		now
+	}: {
+		onclose: () => void;
+		/** Every Section of the Tasks project, in order. */
+		sections: { id: string; name: string }[];
+		/** All default to the Kiosk's own; tests pass them to pin the dates. */
+		locale?: string;
+		timeZone?: string;
+		now?: Date;
+	} = $props();
 
 	const add = createAddMutation();
 	// One per draft, so a repeated attempt at the same draft is applied at most once.
 	const requestId = newRequestId();
 
 	let title = $state('');
+	// The chip that set `dueDate`, or 'picked' for the native date input.
+	let dueChip = $state<DueChip | 'picked'>();
+	let dueDate = $state<string>();
+	let picked = $state('');
+	// Shown as p1–p4; Todoist's API priority is reversed: p1 is 4, p4 (the default) is 1.
+	let p = $state(4);
+	let sectionId = $state<string | null>(null);
+
+	const pickedLabel = $derived(
+		dueChip === 'picked' && dueDate ? shortDate(dueDate, locale) : 'Pick a date'
+	);
+
+	function chooseChip(chip: DueChip) {
+		picked = '';
+		if (dueChip === chip) return clearDue();
+		dueChip = chip;
+		dueDate = chipDate(chip, now ?? new Date(), timeZone);
+	}
+	function pick() {
+		if (!picked) return clearDue();
+		dueChip = 'picked';
+		dueDate = picked;
+	}
+	function clearDue() {
+		dueChip = dueDate = undefined;
+		picked = '';
+	}
+	// Desktop browsers open the picker only from its own icon; iOS Safari opens it on any tap.
+	const openPicker = (e: MouseEvent) => {
+		try {
+			(e.currentTarget as HTMLInputElement).showPicker?.();
+		} catch {
+			// Already open, or not allowed outside a tap: the tap itself still opens it.
+		}
+	};
 	let saving = $state(false);
 	let failed = $state(false);
 	const blank = $derived(!title.trim());
@@ -25,7 +77,13 @@
 		saving = true;
 		failed = false;
 		try {
-			await add.mutateAsync({ requestId, content: title.trim(), priority: 1, sectionId: null });
+			await add.mutateAsync({
+				requestId,
+				content: title.trim(),
+				...(dueDate && { dueDate }),
+				priority: (5 - p) as 1 | 2 | 3 | 4,
+				sectionId
+			});
 			if (!closed) onclose();
 		} catch {
 			failed = true;
@@ -38,6 +96,19 @@
 	// focused node blurs it. The open tap flushes synchronously, so this is still inside the
 	// tap's gesture, which iOS Safari needs before it raises the on-screen keyboard.
 	const autofocus = (el: HTMLInputElement) => queueMicrotask(() => el.focus());
+
+	// The Panel's priority ring colours; p4 is the muted default.
+	const RING: Record<number, string> = {
+		1: 'border-p1',
+		2: 'border-p2',
+		3: 'border-p3',
+		4: 'border-muted'
+	};
+	const label = 'text-xs font-semibold tracking-wider text-muted uppercase';
+	const chip = (on: boolean) =>
+		`flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-full border-2 px-4 text-lg whitespace-nowrap disabled:opacity-60 ${
+			on ? 'border-accent bg-accent/20 font-semibold text-text' : 'border-muted/40 text-text'
+		}`;
 </script>
 
 <div {@attach portal} class="sheet fixed inset-0 z-40">
@@ -48,7 +119,8 @@
 		class="absolute top-4 left-1/2 max-h-[420px] w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-2xl text-text shadow-2xl ring-1 ring-white/10"
 		onsubmit={submit}
 	>
-		<fieldset disabled={saving} class="flex flex-col gap-3 px-6 pt-5">
+		<!-- min-w-0: a fieldset is min-content wide by default, which would stop the Sections scrolling. -->
+		<fieldset disabled={saving} class="flex min-w-0 flex-col gap-3 px-6 pt-5">
 			<input
 				{@attach autofocus}
 				type="text"
@@ -61,6 +133,95 @@
 				aria-label="Task name"
 				class="min-h-20 w-full rounded-none border-0 border-b-2 border-muted/40 bg-transparent px-1 text-4xl font-semibold text-text placeholder:text-muted/70 focus:border-accent focus:ring-0 disabled:opacity-60"
 			/>
+			<div class="flex flex-col gap-1">
+				<div class="flex items-baseline gap-2">
+					<span class={label}>Due</span>
+					<span data-testid="due-shown" class="text-sm {dueDate ? 'text-text' : 'text-muted'}">
+						{dueDate ? shortDate(dueDate, locale) : 'No date'}
+					</span>
+				</div>
+				<div role="radiogroup" aria-label="Due date" class="flex flex-wrap items-center gap-2">
+					{#each DUE_CHIPS as c (c.chip)}
+						<button
+							type="button"
+							role="radio"
+							aria-checked={dueChip === c.chip}
+							class={chip(dueChip === c.chip)}
+							onclick={() => chooseChip(c.chip)}
+						>
+							{c.label}
+						</button>
+					{/each}
+					<!-- A chip over a transparent native date input, so a tap opens the native picker. -->
+					<div
+						role="radio"
+						aria-checked={dueChip === 'picked'}
+						aria-label={pickedLabel}
+						tabindex="-1"
+						class="relative {chip(dueChip === 'picked')}"
+					>
+						<CalendarDays class="size-5" aria-hidden="true" />
+						<span>{pickedLabel}</span>
+						<input
+							type="date"
+							aria-label="Choose a date"
+							bind:value={picked}
+							onclick={openPicker}
+							onchange={pick}
+							class="absolute inset-0 size-full cursor-pointer opacity-0"
+						/>
+					</div>
+					{#if dueDate}
+						<button
+							type="button"
+							aria-label="Clear due date"
+							class="flex size-12 items-center justify-center rounded-full text-muted active:bg-muted/20"
+							onclick={clearDue}
+						>
+							<X class="size-6" aria-hidden="true" />
+						</button>
+					{/if}
+				</div>
+			</div>
+			<div class="flex gap-8">
+				<div class="flex flex-col gap-1">
+					<span class={label}>Priority</span>
+					<div role="radiogroup" aria-label="Priority" class="flex gap-2">
+						{#each [1, 2, 3, 4] as n (n)}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={p === n}
+								class={chip(p === n)}
+								onclick={() => (p = n)}
+							>
+								<span data-ring class="size-5 rounded-full border-[3px] {RING[n]}"></span>
+								<span>p{n}</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+				<div class="flex min-w-0 flex-1 flex-col gap-1">
+					<span class={label}>Section</span>
+					<div
+						role="radiogroup"
+						aria-label="Section"
+						class="flex gap-2 overflow-x-auto overscroll-contain"
+					>
+						{#each [{ id: null, name: 'No Section' }, ...sections] as s (s.id)}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={sectionId === s.id}
+								class={chip(sectionId === s.id)}
+								onclick={() => (sectionId = s.id)}
+							>
+								{s.name}
+							</button>
+						{/each}
+					</div>
+				</div>
+			</div>
 		</fieldset>
 		<div class="flex items-center justify-end gap-3 px-6 pt-3 pb-4">
 			<div class="min-w-0 flex-1">

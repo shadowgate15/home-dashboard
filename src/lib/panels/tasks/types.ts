@@ -38,6 +38,8 @@ export type AddTaskRequest = {
 	requestId: string;
 	/** Trimmed and non-empty. */
 	content: string;
+	/** `YYYY-MM-DD`, resolved on the Kiosk in its own zone. Absent for no due date. */
+	dueDate?: string;
 	/** Todoist's API priority: 4 is p1, 1 (the default) is p4. */
 	priority: 1 | 2 | 3 | 4;
 	sectionId: string | null;
