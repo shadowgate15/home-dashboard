@@ -968,6 +968,139 @@ describe('adding a Task', () => {
 			await expect.element(title()).toHaveValue('');
 		});
 
+		describe('when left idle', () => {
+			const IDLE = 2 * 60 * 1000;
+			let reply: (res: Response) => void;
+			const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+			const form = () => document.querySelector('form[aria-label="Add Task"]');
+			const input = () =>
+				document.querySelector('input[aria-label="Task name"]') as HTMLInputElement;
+			/** What one keystroke does to the title field. */
+			function key(text: string) {
+				const el = input();
+				el.dispatchEvent(new KeyboardEvent('keydown', { key: text, bubbles: true }));
+				el.value += text;
+				el.dispatchEvent(new InputEvent('input', { data: text, bubbles: true }));
+			}
+			const touch = (el: Element) =>
+				el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+			beforeEach(() => {
+				fetchMock.mockImplementation((_url, init) =>
+					init?.method === 'POST'
+						? new Promise((resolve) => (reply = resolve))
+						: Promise.resolve(Response.json(tasksBody(1)))
+				);
+			});
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			/** Opens the sheet under fake timers, returning the timer count just before it opened. */
+			async function openIdle() {
+				// No garbage-collection timers, so every timer left is one somebody forgot.
+				const client = new QueryClient({
+					defaultOptions: {
+						queries: { retry: false, gcTime: Infinity },
+						mutations: { gcTime: Infinity }
+					}
+				});
+				const screen = render(TasksHarness, { client });
+				await expect.element(page.getByText('Task number 0')).toBeVisible();
+				vi.useFakeTimers();
+				const before = vi.getTimerCount();
+				(addButton().element() as HTMLElement).click();
+				await tick(0);
+				expect(form()).not.toBeNull();
+				return { before, ...(await screen) };
+			}
+
+			it('closes after 2 minutes without a touch, discarding the draft', async () => {
+				await openIdle();
+				key('B');
+				key('u');
+				key('y');
+
+				await tick(IDLE - 100);
+				expect(form()).not.toBeNull();
+				await tick(100);
+
+				expect(form()).toBeNull();
+				(addButton().element() as HTMLElement).click();
+				await tick(0);
+				expect(input().value).toBe('');
+			});
+
+			it('restarts the countdown on a keystroke', async () => {
+				await openIdle();
+
+				await tick(IDLE - 1000);
+				key('B');
+				await tick(IDLE - 1000);
+
+				expect(form()).not.toBeNull();
+				expect(input().value).toBe('B');
+				await tick(1000);
+				expect(form()).toBeNull();
+			});
+
+			it('restarts the countdown on a touch anywhere in the sheet', async () => {
+				await openIdle();
+
+				await tick(IDLE - 1000);
+				touch(document.querySelector('[role="radio"]')!);
+				await tick(IDLE - 1000);
+
+				expect(form()).not.toBeNull();
+				await tick(1000);
+				expect(form()).toBeNull();
+			});
+
+			it('never closes while adding, and counts down afresh after a failure', async () => {
+				await openIdle();
+				key('B');
+				await tick(0);
+				(document.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+				await tick(0);
+				expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
+
+				await tick(3 * IDLE);
+				expect(form()).not.toBeNull();
+
+				reply(Response.json({ reason: 'upstream-error' }, { status: 502 }));
+				await tick(0);
+				expect(document.querySelector('[role="alert"]')).not.toBeNull();
+				await tick(IDLE - 100);
+				expect(form()).not.toBeNull();
+				expect(input().value).toBe('B');
+				await tick(100);
+				expect(form()).toBeNull();
+			});
+
+			it('leaves no timer behind once closed', async () => {
+				const { before } = await openIdle();
+				expect(vi.getTimerCount()).toBe(before + 1);
+
+				(
+					[...document.querySelectorAll('button')].find(
+						(b) => b.textContent?.trim() === 'Cancel'
+					) as HTMLButtonElement
+				).click();
+				await tick(0);
+
+				expect(form()).toBeNull();
+				expect(vi.getTimerCount()).toBe(before);
+			});
+
+			it('leaves no timer behind once unmounted', async () => {
+				const { unmount } = await openIdle();
+
+				await unmount();
+
+				expect(vi.getTimerCount()).toBe(0);
+			});
+		});
+
 		describe('submitting', () => {
 			const added = {
 				id: 'new1',

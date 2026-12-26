@@ -109,6 +109,19 @@
 		}
 	}
 
+	// An abandoned sheet closes itself, so the Dashboard doesn't sit dimmed under the keyboard.
+	// Any touch or keystroke inside the sheet restarts the countdown; it pauses while adding.
+	const IDLE_MS = 2 * 60 * 1000;
+	let idle: ReturnType<typeof setTimeout> | undefined;
+	function restartIdle() {
+		clearTimeout(idle);
+		idle = saving ? undefined : setTimeout(onclose, IDLE_MS);
+	}
+	$effect(() => {
+		restartIdle();
+		return () => clearTimeout(idle);
+	});
+
 	// A microtask, because the portal moves the sheet into <body> after this runs, and moving a
 	// focused node blurs it. The open tap flushes synchronously, so this is still inside the
 	// tap's gesture, which iOS Safari needs before it raises the on-screen keyboard.
@@ -131,10 +144,15 @@
 <div {@attach portal} class="sheet fixed inset-0 z-40">
 	<!-- A tap on the dimmed Dashboard does nothing, so a stray touch never loses the draft. -->
 	<div data-add-backdrop class="absolute inset-0 bg-black/60" aria-hidden="true"></div>
+	<!-- The form's listeners only watch for activity, to restart the idle countdown. -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<form
 		aria-label="Add Task"
 		class="absolute top-4 left-1/2 max-h-[420px] w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-2xl text-text shadow-2xl ring-1 ring-white/10"
 		onsubmit={submit}
+		onpointerdown={restartIdle}
+		onkeydown={restartIdle}
+		oninput={restartIdle}
 	>
 		<!-- min-w-0: a fieldset is min-content wide by default, which would stop the Sections scrolling. -->
 		<fieldset disabled={saving} class="flex min-w-0 flex-col gap-3 px-6 pt-5">
