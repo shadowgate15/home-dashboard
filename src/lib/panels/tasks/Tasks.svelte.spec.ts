@@ -144,6 +144,34 @@ describe('Tasks Panel', () => {
 			expect(text.indexOf('Row a2')).toBeLessThan(text.indexOf('Garage'));
 		});
 
+		it('draws no header for a Section with no open Tasks', async () => {
+			const { screen } = renderPanel(
+				Promise.resolve(
+					Response.json({
+						...body,
+						sections: [
+							{ id: 's0', name: 'Groceries' },
+							...body.sections,
+							{ id: 's3', name: 'Attic' }
+						]
+					})
+				)
+			);
+
+			await expect.element(page.getByText('Kitchen')).toBeVisible();
+			const container = (await screen).container;
+			expect(container.querySelectorAll('[data-section-header]').length).toBe(2);
+			expect(container.textContent).not.toContain('Groceries');
+			expect(container.textContent).not.toContain('Attic');
+		});
+
+		it('shows All done, with no header, when every Section is empty', async () => {
+			const { screen } = renderPanel(Promise.resolve(Response.json({ ...body, tasks: [] })));
+
+			await expect.element(page.getByText('All done', { exact: true })).toBeVisible();
+			expect((await screen).container.textContent).not.toContain('Kitchen');
+		});
+
 		it('styles headers sticky, uppercase and muted', async () => {
 			renderPanel(Promise.resolve(Response.json(body)));
 

@@ -99,7 +99,7 @@ describe('GET /api/tasks', () => {
 
 		expect(await callJson()).toEqual({
 			configured: true,
-			sections: [],
+			sections: [{ id: 's1', name: 'Today' }],
 			tasks: [{ id: 't1', content: 'Buy milk', depth: 0, sectionId: null, parentId: null }]
 		});
 		const taskCall = fetchMock.mock.calls.find(([u]) => new URL(u).pathname.endsWith('/tasks'))!;
@@ -331,17 +331,18 @@ describe('GET /api/tasks', () => {
 			]);
 		});
 
-		it('yields no header for a Section with no open Tasks', async () => {
+		it('returns every Section in section_order, including one with no open Tasks', async () => {
 			await load();
 			todoist({
 				sections: [
-					{ id: 'empty', name: 'Empty', section_order: 1 },
-					{ id: 's2', name: 'Full', section_order: 2 }
+					{ id: 's2', name: 'Full', section_order: 2 },
+					{ id: 'empty', name: 'Empty', section_order: 1 }
 				],
 				taskPages: { '': page([task('a', 'A', 's2')]) }
 			});
 
 			expect(((await callJson()) as { sections: unknown[] }).sections).toEqual([
+				{ id: 'empty', name: 'Empty' },
 				{ id: 's2', name: 'Full' }
 			]);
 		});
