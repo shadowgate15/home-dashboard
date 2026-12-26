@@ -1051,7 +1051,7 @@ describe('adding a Task', () => {
 				await expect.element(title()).toHaveValue('');
 			});
 
-			it('keeps the sheet open with the draft and a message when the Add fails', async () => {
+			it('keeps the sheet open with the draft and a generic message for a reply with no reason', async () => {
 				await open();
 				await title().fill('Buy milk');
 				await submit().click();
@@ -1063,7 +1063,9 @@ describe('adding a Task', () => {
 				await expect.element(sheet()).toBeVisible();
 				await expect.element(title()).toHaveValue('Buy milk');
 				await expect.element(title()).toBeEnabled();
-				await expect.element(submit()).toBeEnabled();
+				await expect
+					.element(page.getByRole('button', { name: 'Try again', exact: true }))
+					.toBeEnabled();
 				const rows = [...document.querySelectorAll('li')].map((li) => li.textContent?.trim());
 				expect(rows).toEqual(['Task number 0']);
 			});
@@ -1086,19 +1088,146 @@ describe('adding a Task', () => {
 				await expect.element(title()).toHaveValue('Walk dog');
 			});
 
-			it('keeps the sheet open with the draft when the Host cannot be reached', async () => {
-				await open();
-				await title().fill('Buy milk');
-				fetchMock.mockImplementation((_url, init) =>
-					init?.method === 'POST'
-						? Promise.reject(new TypeError('Load failed'))
-						: new Promise(() => {})
+			describe('when the Add fails', () => {
+				const tryAgain = () => page.getByRole('button', { name: 'Try again', exact: true });
+				const cancel = () => page.getByRole('button', { name: 'Cancel', exact: true });
+				const fail = (body: Record<string, unknown>) => reply(Response.json(body, { status: 502 }));
+				const requestIds = () =>
+					adds().map(
+						([, init]) => (JSON.parse(init!.body as string) as { requestId: string }).requestId
+					);
+
+				async function failWith(body: Record<string, unknown>) {
+					await open(PIN);
+					await radio('Due date', 'Tomorrow').click();
+					await radio('Priority', 'p2').click();
+					await title().fill('Buy milk');
+					await submit().click();
+					await vi.waitFor(() => expect(adds()).toHaveLength(1));
+					fail(body);
+					await expect.element(page.getByRole('alert')).toBeVisible();
+				}
+
+				it.each([
+					['upstream-unreachable', "Todoist isn't responding", true],
+					['upstream-error', 'Todoist is having trouble', true],
+					['rate-limited', 'Too many requests. Wait a moment.', true],
+					['token-rejected', 'Todoist token rejected', false],
+					['project-missing', 'Tasks project not found', false],
+					['rejected', 'Todoist rejected this Task', true]
+				])(
+					'says why for %s, keeps the draft, and offers the right actions',
+					async (reason, copy, retry) => {
+						await failWith({ reason });
+
+						await expect.element(page.getByRole('alert')).toHaveTextContent(copy);
+						await expect.element(sheet()).toBeVisible();
+						await expect.element(title()).toHaveValue('Buy milk');
+						await expect.element(title()).toBeEnabled();
+						await expect
+							.element(radio('Due date', 'Tomorrow'))
+							.toHaveAttribute('aria-checked', 'true');
+						await expect.element(radio('Priority', 'p2')).toHaveAttribute('aria-checked', 'true');
+						await expect.element(cancel()).toBeEnabled();
+						if (retry) await expect.element(tryAgain()).toBeEnabled();
+						else await expect.element(tryAgain()).not.toBeInTheDocument();
+						await expect.element(submit()).not.toBeInTheDocument();
+					}
 				);
 
-				await submit().click();
+				it('resends the same requestId and draft on Try again, locked while it waits', async () => {
+					await failWith({ reason: 'upstream-error' });
 
-				await expect.element(page.getByRole('alert')).toBeVisible();
-				await expect.element(title()).toHaveValue('Buy milk');
+					await tryAgain().click();
+
+					await vi.waitFor(() => expect(adds()).toHaveLength(2));
+					await expect.element(page.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+					await expect.element(title()).toBeDisabled();
+					await expect.element(cancel()).toBeEnabled();
+					const [first, second] = adds().map(
+						([, init]) => JSON.parse(init!.body as string) as Record<string, unknown>
+					);
+					expect(second).toEqual(first);
+					reply(Response.json(added, { status: 201 }));
+					await expect.element(sheet()).not.toBeInTheDocument();
+				});
+
+				it('gives a new draft a new requestId', async () => {
+					await failWith({ reason: 'upstream-error' });
+					await cancel().click();
+					await addButton().click();
+					await title().fill('Walk dog');
+
+					await submit().click();
+
+					await vi.waitFor(() => expect(adds()).toHaveLength(2));
+					const [first, second] = requestIds();
+					expect(second).not.toBe(first);
+				});
+
+				it('resets the Section and refetches the Sections for section-missing, then retries without it', async () => {
+					const withSections = (sections: { id: string; name: string }[]) =>
+						Promise.resolve(Response.json({ configured: true, sections, tasks: [] }));
+					lists = [
+						withSections([
+							{ id: 's-chores', name: 'Chores' },
+							{ id: 's-groceries', name: 'Groceries' }
+						]),
+						// Groceries was deleted in Todoist since the sheet opened.
+						withSections([{ id: 's-chores', name: 'Chores' }])
+					];
+					await open();
+					await radio('Section', 'Groceries').click();
+					await title().fill('Buy milk');
+					await submit().click();
+					await vi.waitFor(() => expect(adds()).toHaveLength(1));
+
+					fail({ reason: 'section-missing' });
+
+					await expect
+						.element(page.getByRole('alert'))
+						.toHaveTextContent('That section no longer exists');
+					await expect
+						.element(radio('Section', 'No Section'))
+						.toHaveAttribute('aria-checked', 'true');
+					await expect.element(radio('Section', 'Groceries')).not.toBeInTheDocument();
+					await expect.element(radio('Section', 'Chores')).toBeVisible();
+					await expect.element(title()).toHaveValue('Buy milk');
+
+					await tryAgain().click();
+
+					await vi.waitFor(() => expect(adds()).toHaveLength(2));
+					const [first, second] = adds().map(
+						([, init]) => JSON.parse(init!.body as string) as Record<string, unknown>
+					);
+					expect(second).toEqual({ ...first, sectionId: null });
+				});
+
+				it("adds Todoist's own reason to a rejection", async () => {
+					await failWith({ reason: 'rejected', message: 'Date is invalid' });
+
+					await expect
+						.element(page.getByRole('alert'))
+						.toHaveTextContent('Todoist rejected this Task: Date is invalid');
+				});
+
+				it("says it can't reach the Dashboard server when the Host can't be reached", async () => {
+					await open();
+					await title().fill('Buy milk');
+					fetchMock.mockImplementation((_url, init) =>
+						init?.method === 'POST'
+							? Promise.reject(new TypeError('Load failed'))
+							: new Promise(() => {})
+					);
+
+					await submit().click();
+
+					await expect
+						.element(page.getByRole('alert'))
+						.toHaveTextContent("Can't reach the Dashboard server");
+					await expect.element(title()).toHaveValue('Buy milk');
+					await expect.element(tryAgain()).toBeEnabled();
+				});
 			});
 
 			/** Adds "Buy milk" and returns the body sent, without its requestId. */

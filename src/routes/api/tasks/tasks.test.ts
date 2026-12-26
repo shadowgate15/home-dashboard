@@ -497,13 +497,26 @@ describe('POST /api/tasks', () => {
 	/** Todoist for an Add: projects, then Sync's item_add, then the new Task by id. */
 	function todoistAdd(
 		opts: {
+			projects?: () => Response;
+			section?: (id: string) => Response;
 			sync?: () => Response;
+			readBack?: () => Response;
 			added?: Record<string, unknown>;
 		} = {}
 	) {
 		fetchMock.mockImplementation((url) => {
 			const path = new URL(url).pathname.replace('/api/v1', '');
-			if (path === '/projects') return Promise.resolve(page([{ id: 'p1', name: 'Dashboard' }]));
+			if (path === '/projects') {
+				return Promise.resolve(opts.projects?.() ?? page([{ id: 'p1', name: 'Dashboard' }]));
+			}
+			const section = /^\/sections\/(.+)$/.exec(path);
+			if (section) {
+				const id = decodeURIComponent(section[1]);
+				return Promise.resolve(
+					opts.section?.(id) ??
+						Response.json({ id, name: 'Groceries', project_id: 'p1', is_deleted: false })
+				);
+			}
 			if (path === '/sync') {
 				return Promise.resolve(
 					opts.sync?.() ??
@@ -515,18 +528,19 @@ describe('POST /api/tasks', () => {
 			}
 			if (path === '/tasks/new1') {
 				return Promise.resolve(
-					Response.json({
-						id: 'new1',
-						content: 'Buy milk',
-						section_id: null,
-						parent_id: null,
-						child_order: 7,
-						priority: 1,
-						labels: [],
-						description: '',
-						due: null,
-						...opts.added
-					})
+					opts.readBack?.() ??
+						Response.json({
+							id: 'new1',
+							content: 'Buy milk',
+							section_id: null,
+							parent_id: null,
+							child_order: 7,
+							priority: 1,
+							labels: [],
+							description: '',
+							due: null,
+							...opts.added
+						})
 				);
 			}
 			if (path === '/sections' || path === '/tasks') return Promise.resolve(page([]));
@@ -616,11 +630,254 @@ describe('POST /api/tasks', () => {
 		expect(projectReads()).toBe(before);
 	});
 
-	it('answers an error when Todoist cannot be reached', async () => {
-		await load();
-		fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+	const failure = async (res: Response) => ({
+		status: res.status,
+		body: (await res.json()) as unknown
+	});
 
-		expect((await add()).ok).toBe(false);
+	it.each([
+		[401, 'token-rejected'],
+		[403, 'token-rejected'],
+		[429, 'rate-limited'],
+		[500, 'upstream-error'],
+		[503, 'upstream-error']
+	])('answers 502 %s from Sync as %s, with no message', async (status, reason) => {
+		await load();
+		todoistAdd({
+			sync: () => Response.json({ error: 'Invalid token', error_tag: 'X' }, { status })
+		});
+
+		expect(await failure(await add())).toEqual({ status: 502, body: { reason } });
+	});
+
+	it("answers 502 rejected with only Todoist's error text when Sync refuses the item_add", async () => {
+		await load();
+		todoistAdd({
+			sync: () =>
+				Response.json({
+					sync_status: {
+						[addBody.requestId]: {
+							error: 'Date is invalid',
+							error_code: 480,
+							error_extra: { explanation: 'Unable to parse "due" value', retry_after: 4 },
+							http_code: 400
+						}
+					},
+					temp_id_mapping: {}
+				})
+		});
+
+		expect(await failure(await add())).toEqual({
+			status: 502,
+			body: { reason: 'rejected', message: 'Date is invalid' }
+		});
+	});
+
+	it("answers 502 rejected with only Todoist's error text on another 4xx from Sync", async () => {
+		await load();
+		todoistAdd({
+			sync: () =>
+				Response.json(
+					{
+						error: 'Invalid argument value',
+						error_code: 20,
+						error_tag: 'INVALID_ARGUMENT_VALUE',
+						error_extra: { argument: 'commands', expected: 'Input should be a valid list' },
+						http_code: 400
+					},
+					{ status: 400 }
+				)
+		});
+
+		expect(await failure(await add())).toEqual({
+			status: 502,
+			body: { reason: 'rejected', message: 'Invalid argument value' }
+		});
+	});
+
+	it('answers 502 rejected with no message when a 4xx body carries no error text', async () => {
+		await load();
+		todoistAdd({ sync: () => new Response('<html>Bad Request tok</html>', { status: 400 }) });
+
+		expect(await failure(await add())).toEqual({ status: 502, body: { reason: 'rejected' } });
+	});
+
+	it.each([
+		['cannot be reached', new TypeError('fetch failed')],
+		// What fetch rejects with when todoistFetch's 10 s AbortSignal.timeout fires.
+		['times out', new DOMException('The operation was aborted due to timeout', 'TimeoutError')]
+	])('answers 502 upstream-unreachable when Todoist %s', async (_name, error) => {
+		await load();
+		fetchMock.mockRejectedValue(error);
+
+		expect(await failure(await add())).toEqual({
+			status: 502,
+			body: { reason: 'upstream-unreachable' }
+		});
+	});
+
+	it('answers 502 upstream-unreachable when only the Sync call times out', async () => {
+		await load();
+		todoistAdd({
+			sync: () => {
+				throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+			}
+		});
+
+		expect(await failure(await add())).toEqual({
+			status: 502,
+			body: { reason: 'upstream-unreachable' }
+		});
+	});
+
+	it('answers 502 project-missing, without adding, when there is no project named "Dashboard"', async () => {
+		await load();
+		todoistAdd({ projects: () => page([{ id: 'p9', name: 'Inbox' }]) });
+
+		expect(await failure(await add())).toEqual({
+			status: 502,
+			body: { reason: 'project-missing' }
+		});
+		expect(syncCall()).toBeUndefined();
+	});
+
+	it('answers 502 project-missing when Sync finds the Tasks project gone', async () => {
+		await load();
+		todoistAdd({
+			sync: () =>
+				Response.json({
+					sync_status: {
+						[addBody.requestId]: {
+							error: 'Project not found',
+							error_code: 21,
+							error_tag: 'PROJECT_NOT_FOUND',
+							error_extra: { project_id: 'p1' },
+							http_code: 400
+						}
+					},
+					temp_id_mapping: {}
+				})
+		});
+
+		expect(await failure(await add())).toEqual({
+			status: 502,
+			body: { reason: 'project-missing' }
+		});
+	});
+
+	it.each([
+		[401, 'token-rejected'],
+		[403, 'token-rejected'],
+		[429, 'rate-limited'],
+		[500, 'upstream-error']
+	])('answers 502 %s from the project lookup as %s, without adding', async (status, reason) => {
+		await load();
+		todoistAdd({ projects: () => Response.json({ error: 'x' }, { status }) });
+
+		expect(await failure(await add())).toEqual({ status: 502, body: { reason } });
+		expect(syncCall()).toBeUndefined();
+	});
+
+	// Try again resends the same uuid, so Todoist replays the add and the read is retried.
+	it.each([
+		[401, 'token-rejected'],
+		[429, 'rate-limited'],
+		[503, 'upstream-error']
+	])('answers 502 %s reading the added Task back as %s', async (status, reason) => {
+		await load();
+		todoistAdd({ readBack: () => Response.json({ error: 'x' }, { status }) });
+
+		expect(await failure(await add())).toEqual({ status: 502, body: { reason } });
+	});
+
+	describe('the chosen Section', () => {
+		const sectioned = { ...addBody, sectionId: 's-groceries' };
+		const sectionReads = () =>
+			fetchMock.mock.calls.filter(([u]) => new URL(u).pathname.includes('/sections/'));
+
+		it('is checked with Todoist before the item_add', async () => {
+			await load();
+			todoistAdd();
+
+			expect((await add(sectioned)).status).toBe(201);
+			expect(sectionReads().map(([u]) => u)).toEqual([`${BASE}/sections/s-groceries`]);
+			expect(sentArgs().section_id).toBe('s-groceries');
+		});
+
+		it('is not checked when the Add has no Section', async () => {
+			await load();
+			todoistAdd();
+
+			await add();
+
+			expect(sectionReads()).toEqual([]);
+		});
+
+		// Todoist would otherwise add the Task with no Section, without saying so.
+		it.each([
+			[
+				'deleted',
+				(id: string) => Response.json({ id, project_id: 'p1', is_deleted: true, name: 'Old' })
+			],
+			[
+				'in another project',
+				(id: string) =>
+					Response.json({ id, project_id: 'p2', is_deleted: false, name: 'Elsewhere' })
+			],
+			[
+				'unknown to Todoist',
+				() =>
+					Response.json(
+						{ error: 'Section not found', error_tag: 'NOT_FOUND', http_code: 404 },
+						{ status: 404 }
+					)
+			]
+		])('answers 502 section-missing, without adding, when it is %s', async (_name, section) => {
+			await load();
+			todoistAdd({ section });
+
+			expect(await failure(await add(sectioned))).toEqual({
+				status: 502,
+				body: { reason: 'section-missing' }
+			});
+			expect(syncCall()).toBeUndefined();
+		});
+
+		it('answers 502 section-missing when Sync does not know it', async () => {
+			await load();
+			todoistAdd({
+				sync: () =>
+					Response.json({
+						sync_status: {
+							[addBody.requestId]: {
+								error: 'Section not found',
+								error_code: 58,
+								error_tag: 'SECTION_NOT_FOUND',
+								error_extra: { section_id: 's-groceries' },
+								http_code: 400
+							}
+						},
+						temp_id_mapping: {}
+					})
+			});
+
+			expect(await failure(await add(sectioned))).toEqual({
+				status: 502,
+				body: { reason: 'section-missing' }
+			});
+		});
+
+		it.each([
+			[401, 'token-rejected'],
+			[429, 'rate-limited'],
+			[500, 'upstream-error']
+		])('answers 502 %s from the check as %s, without adding', async (status, reason) => {
+			await load();
+			todoistAdd({ section: () => Response.json({ error: 'x' }, { status }) });
+
+			expect(await failure(await add(sectioned))).toEqual({ status: 502, body: { reason } });
+			expect(syncCall()).toBeUndefined();
+		});
 	});
 
 	it.each([
