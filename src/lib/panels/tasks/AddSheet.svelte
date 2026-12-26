@@ -4,8 +4,9 @@
 	import { onDestroy } from 'svelte';
 	import { DUE_CHIPS, chipDate, shortDate, type DueChip } from './dueChips';
 	import { portal } from './portal';
-	import { AddError, createAddMutation, newRequestId } from './query';
-	import { ADD_TITLE_MAX } from './types';
+	import { PRIORITY_RING, toApiPriority, type DisplayPriority } from './priority';
+	import { AddError, createAddMutation, draftRequestId, type AddErrorReason } from './query';
+	import { ADD_TITLE_MAX, type SectionRef } from './types';
 
 	// The sheet is mounted per draft, so closing it discards the draft and resets every choice.
 	let {
@@ -17,7 +18,7 @@
 	}: {
 		onclose: () => void;
 		/** Every Section of the Tasks project, in order. */
-		sections: { id: string; name: string }[];
+		sections: SectionRef[];
 		/** All default to the Kiosk's own; tests pass them to pin the dates. */
 		locale?: string;
 		timeZone?: string;
@@ -26,15 +27,15 @@
 
 	const add = createAddMutation();
 	// One per draft, so a repeated attempt at the same draft is applied at most once.
-	const requestId = newRequestId();
+	const requestId = draftRequestId();
 
 	let title = $state('');
 	// The chip that set `dueDate`, or 'picked' for the native date input.
 	let dueChip = $state<DueChip | 'picked'>();
 	let dueDate = $state<string>();
-	let picked = $state('');
-	// Shown as p1–p4; Todoist's API priority is reversed: p1 is 4, p4 (the default) is 1.
-	let p = $state(4);
+	// The native date input's value.
+	let pickerValue = $state('');
+	let priority = $state<DisplayPriority>(4);
 	let sectionId = $state<string | null>(null);
 
 	const pickedLabel = $derived(
@@ -42,19 +43,19 @@
 	);
 
 	function chooseChip(chip: DueChip) {
-		picked = '';
+		pickerValue = '';
 		if (dueChip === chip) return clearDue();
 		dueChip = chip;
 		dueDate = chipDate(chip, now ?? new Date(), timeZone);
 	}
 	function pick() {
-		if (!picked) return clearDue();
+		if (!pickerValue) return clearDue();
 		dueChip = 'picked';
-		dueDate = picked;
+		dueDate = pickerValue;
 	}
 	function clearDue() {
 		dueChip = dueDate = undefined;
-		picked = '';
+		pickerValue = '';
 	}
 	// Desktop browsers open the picker only from its own icon; iOS Safari opens it on any tap.
 	const openPicker = (e: MouseEvent) => {
@@ -64,11 +65,10 @@
 			// Already open, or not allowed outside a tap: the tap itself still opens it.
 		}
 	};
-	let saving = $state(false);
-	let failed = $state<AddError['reason']>();
+	let failed = $state<AddErrorReason>();
 	let failedDetail = $state<string>();
 	// What each failure says. Setup problems offer only Cancel: retrying can't help.
-	const FAILURES: Record<AddError['reason'], { copy: string; retry: boolean }> = {
+	const FAILURES: Record<AddErrorReason, { copy: string; retry: boolean }> = {
 		'host-unreachable': { copy: "Can't reach the Dashboard server", retry: true },
 		'upstream-unreachable': { copy: "Todoist isn't responding", retry: true },
 		'upstream-error': { copy: 'Todoist is having trouble', retry: true },
@@ -87,15 +87,14 @@
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
-		if (blank || saving || (failure && !failure.retry)) return;
-		saving = true;
+		if (blank || add.isPending || (failure && !failure.retry)) return;
 		failed = failedDetail = undefined;
 		try {
 			await add.mutateAsync({
 				requestId,
 				content: title.trim(),
 				...(dueDate && { dueDate }),
-				priority: (5 - p) as 1 | 2 | 3 | 4,
+				priority: toApiPriority(priority),
 				sectionId
 			});
 			if (!closed) onclose();
@@ -104,8 +103,6 @@
 			failedDetail = err instanceof AddError ? err.detail : undefined;
 			// Its chip is gone once the Sections refetch; Try again files the Task under none.
 			if (failed === 'section-missing') sectionId = null;
-		} finally {
-			saving = false;
 		}
 	}
 
@@ -115,7 +112,7 @@
 	let idle: ReturnType<typeof setTimeout> | undefined;
 	function restartIdle() {
 		clearTimeout(idle);
-		idle = saving ? undefined : setTimeout(onclose, IDLE_MS);
+		idle = add.isPending ? undefined : setTimeout(onclose, IDLE_MS);
 	}
 	$effect(() => {
 		restartIdle();
@@ -127,15 +124,8 @@
 	// tap's gesture, which iOS Safari needs before it raises the on-screen keyboard.
 	const autofocus = (el: HTMLInputElement) => queueMicrotask(() => el.focus());
 
-	// The Panel's priority ring colours; p4 is the muted default.
-	const RING: Record<number, string> = {
-		1: 'border-p1',
-		2: 'border-p2',
-		3: 'border-p3',
-		4: 'border-muted'
-	};
-	const label = 'text-xs font-semibold tracking-wider text-muted uppercase';
-	const chip = (on: boolean) =>
+	const fieldLabelClass = 'text-xs font-semibold tracking-wider text-muted uppercase';
+	const chipClass = (on: boolean) =>
 		`flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-full border-2 px-4 text-lg whitespace-nowrap disabled:opacity-60 ${
 			on ? 'border-accent bg-accent/20 font-semibold text-text' : 'border-muted/40 text-text'
 		}`;
@@ -155,7 +145,7 @@
 		oninput={restartIdle}
 	>
 		<!-- min-w-0: a fieldset is min-content wide by default, which would stop the Sections scrolling. -->
-		<fieldset disabled={saving} class="flex min-w-0 flex-col gap-3 px-6 pt-5">
+		<fieldset disabled={add.isPending} class="flex min-w-0 flex-col gap-3 px-6 pt-5">
 			<input
 				{@attach autofocus}
 				type="text"
@@ -170,7 +160,7 @@
 			/>
 			<div class="flex flex-col gap-1">
 				<div class="flex items-baseline gap-2">
-					<span class={label}>Due</span>
+					<span class={fieldLabelClass}>Due</span>
 					<span data-testid="due-shown" class="text-sm {dueDate ? 'text-text' : 'text-muted'}">
 						{dueDate ? shortDate(dueDate, locale) : 'No date'}
 					</span>
@@ -181,7 +171,7 @@
 							type="button"
 							role="radio"
 							aria-checked={dueChip === c.chip}
-							class={chip(dueChip === c.chip)}
+							class={chipClass(dueChip === c.chip)}
 							onclick={() => chooseChip(c.chip)}
 						>
 							{c.label}
@@ -193,14 +183,14 @@
 						aria-checked={dueChip === 'picked'}
 						aria-label={pickedLabel}
 						tabindex="-1"
-						class="relative {chip(dueChip === 'picked')}"
+						class="relative {chipClass(dueChip === 'picked')}"
 					>
 						<CalendarDays class="size-5" aria-hidden="true" />
 						<span>{pickedLabel}</span>
 						<input
 							type="date"
 							aria-label="Choose a date"
-							bind:value={picked}
+							bind:value={pickerValue}
 							onclick={openPicker}
 							onchange={pick}
 							class="absolute inset-0 size-full cursor-pointer opacity-0"
@@ -220,24 +210,24 @@
 			</div>
 			<div class="flex gap-8">
 				<div class="flex flex-col gap-1">
-					<span class={label}>Priority</span>
+					<span class={fieldLabelClass}>Priority</span>
 					<div role="radiogroup" aria-label="Priority" class="flex gap-2">
-						{#each [1, 2, 3, 4] as n (n)}
+						{#each [1, 2, 3, 4] as const as n (n)}
 							<button
 								type="button"
 								role="radio"
-								aria-checked={p === n}
-								class={chip(p === n)}
-								onclick={() => (p = n)}
+								aria-checked={priority === n}
+								class={chipClass(priority === n)}
+								onclick={() => (priority = n)}
 							>
-								<span data-ring class="size-5 rounded-full border-[3px] {RING[n]}"></span>
+								<span data-ring class="size-5 rounded-full border-[3px] {PRIORITY_RING[n]}"></span>
 								<span>p{n}</span>
 							</button>
 						{/each}
 					</div>
 				</div>
 				<div class="flex min-w-0 flex-1 flex-col gap-1">
-					<span class={label}>Section</span>
+					<span class={fieldLabelClass}>Section</span>
 					<div
 						role="radiogroup"
 						aria-label="Section"
@@ -248,7 +238,7 @@
 								type="button"
 								role="radio"
 								aria-checked={sectionId === s.id}
-								class={chip(sectionId === s.id)}
+								class={chipClass(sectionId === s.id)}
 								onclick={() => (sectionId = s.id)}
 							>
 								{s.name}
@@ -280,10 +270,10 @@
 				<!-- Try again resends the same requestId, so it can't add the Task twice. -->
 				<button
 					type="submit"
-					disabled={blank || saving}
+					disabled={blank || add.isPending}
 					class="min-h-12 min-w-40 rounded-xl bg-accent px-6 text-lg font-bold text-canvas disabled:bg-muted/30 disabled:text-muted"
 				>
-					{saving ? 'Adding…' : failure ? 'Try again' : 'Add'}
+					{add.isPending ? 'Adding…' : failure ? 'Try again' : 'Add'}
 				</button>
 			{/if}
 		</div>

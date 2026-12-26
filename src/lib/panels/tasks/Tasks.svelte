@@ -7,6 +7,7 @@
 	import AddSheet from './AddSheet.svelte';
 	import { dueLabel } from './dueLabel';
 	import { createTasksQuery, createCompleteMutation } from './query';
+	import { PRIORITY_RING, toDisplayPriority } from './priority';
 	import { descendantIds, hasPendingAncestor } from './tree';
 	import type { TaskDue, TaskRow } from './types';
 
@@ -17,9 +18,6 @@
 
 	// All default to the Kiosk's own; tests pass them to pin the output.
 	let { locale, timeZone, now }: { locale?: string; timeZone?: string; now?: Date } = $props();
-
-	// API priority 4 is p1. Anything else (1, or absent) is the muted default.
-	const PRIORITY_RING: Record<number, string> = { 4: 'border-p1', 3: 'border-p2', 2: 'border-p3' };
 
 	const query = createTasksQuery();
 
@@ -172,9 +170,9 @@
 					>
 						<span
 							data-priority-ring
-							class="flex size-6 items-center justify-center rounded-full border-2 {(task.priority &&
-								PRIORITY_RING[task.priority]) ||
-								'border-muted'} {isPending ? 'bg-accent text-canvas' : ''}"
+							class="flex size-6 items-center justify-center rounded-full border-2 {PRIORITY_RING[
+								toDisplayPriority(task.priority ?? 1)
+							] ?? 'border-muted'} {isPending ? 'bg-accent text-canvas' : ''}"
 						>
 							{#if isPending}<Check class="size-4" aria-hidden="true" />{/if}
 						</span>
