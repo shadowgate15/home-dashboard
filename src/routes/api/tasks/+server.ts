@@ -326,6 +326,9 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json(row, { status: 201 });
 	} catch (err) {
 		console.error('tasks: could not add', err);
-		return json(addFailure(err), { status: 502 });
+		const failure = addFailure(err);
+		// The Kiosk refetches to drop the gone Section; a cached list would still hold it.
+		if (failure.reason === 'section-missing') invalidate(TASKS_CACHE_KEY);
+		return json(failure, { status: 502 });
 	}
 };

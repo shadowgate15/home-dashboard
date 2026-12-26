@@ -843,6 +843,21 @@ describe('POST /api/tasks', () => {
 			expect(syncCall()).toBeUndefined();
 		});
 
+		// The Kiosk refetches on section-missing; a cached list would bring the gone Section back.
+		it('evicts the Tasks cache on section-missing, so the next read reloads', async () => {
+			await load();
+			todoistAdd({
+				section: (id) => Response.json({ id, project_id: 'p1', is_deleted: true, name: 'Old' })
+			});
+			await call();
+
+			expect((await failure(await add(sectioned))).body).toEqual({ reason: 'section-missing' });
+			const before = projectReads();
+			await call();
+
+			expect(projectReads()).toBe(before + 1);
+		});
+
 		it('answers 502 section-missing when Sync does not know it', async () => {
 			await load();
 			todoistAdd({
