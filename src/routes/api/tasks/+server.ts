@@ -1,12 +1,18 @@
 import { json } from '@sveltejs/kit';
-import { cached } from '#lib/server/ttl-cache.ts';
+import { cached, invalidate } from '#lib/server/ttl-cache.ts';
 import {
 	TASKS_CACHE_KEY,
 	todoistFetch,
 	todoistToken,
 	todoistUrl
 } from '#lib/server/tasks/todoist.ts';
-import type { TaskDue, TaskRow, TasksResponse } from '#lib/panels/tasks/types.ts';
+import {
+	ADD_TITLE_MAX,
+	type AddTaskRequest,
+	type TaskDue,
+	type TaskRow,
+	type TasksResponse
+} from '#lib/panels/tasks/types.ts';
 import type { RequestHandler } from './$types';
 
 const TTL_MS = 20 * 1000;
@@ -18,6 +24,10 @@ class TokenRejected extends Error {}
 type Page<T> = { results: T[]; next_cursor: string | null };
 type Project = { id: string; name: string };
 type Section = { id: string; name: string; section_order: number };
+type SyncResponse = {
+	sync_status?: Record<string, 'ok' | { error: string; error_tag?: string }>;
+	temp_id_mapping?: Record<string, string>;
+};
 type Task = {
 	id: string;
 	content: string;
@@ -68,6 +78,22 @@ async function readAll<T>(token: string, path: string, params: Record<string, st
 	return all;
 }
 
+/** One Task as the Panel shows it, at `depth` in the tree and in `sectionId`'s group. */
+function toRow(t: Task, depth: number, sectionId: string | null): TaskRow {
+	const due = mapDue(t.due);
+	return {
+		id: t.id,
+		content: t.content,
+		depth,
+		sectionId,
+		parentId: depth > 0 ? t.parent_id : null,
+		...(t.priority && { priority: t.priority }),
+		...(t.description && { description: t.description }),
+		...(t.labels?.length && { labels: t.labels }),
+		...(due && { due })
+	};
+}
+
 /**
  * Sibling order: `order_key` (plain string compare) when both have one, else `child_order`.
  * A pair where only one side has a key falls back to `child_order` for that comparison.
@@ -101,18 +127,7 @@ function inDisplayOrder(tasks: Task[], sections: Section[]) {
 	const rows: TaskRow[] = [];
 	const walk = (list: Task[], depth: number, sectionId: string | null) => {
 		for (const t of [...list].sort(bySibling)) {
-			const due = mapDue(t.due);
-			rows.push({
-				id: t.id,
-				content: t.content,
-				depth,
-				sectionId,
-				parentId: depth > 0 ? t.parent_id : null,
-				...(t.priority && { priority: t.priority }),
-				...(t.description && { description: t.description }),
-				...(t.labels?.length && { labels: t.labels }),
-				...(due && { due })
-			});
+			rows.push(toRow(t, depth, sectionId));
 			walk(children.get(t.id) ?? [], depth + 1, sectionId);
 		}
 	};
@@ -156,5 +171,68 @@ export const GET: RequestHandler = async () => {
 	} catch (err) {
 		console.error('tasks: could not load', err);
 		return json({ error: 'Tasks are unavailable' }, { status: 502 });
+	}
+};
+
+/** The request body as an AddTaskRequest with its title trimmed, or undefined when it isn't one. */
+function parseAdd(body: unknown): AddTaskRequest | undefined {
+	if (typeof body !== 'object' || body === null) return undefined;
+	const { requestId, content, priority, sectionId } = body as Record<string, unknown>;
+	const title = typeof content === 'string' ? content.trim() : '';
+	if (typeof requestId !== 'string' || !requestId) return undefined;
+	if (!title || title.length > ADD_TITLE_MAX) return undefined;
+	if (priority !== 1 && priority !== 2 && priority !== 3 && priority !== 4) return undefined;
+	if (sectionId !== null && typeof sectionId !== 'string') return undefined;
+	return { requestId, content: title, priority, sectionId };
+}
+
+/** Todoist's uuid and temp_id are both the Kiosk's requestId, so a resent Add is applied once. */
+async function addTask(token: string, add: AddTaskRequest) {
+	const project = (await readAll<Project>(token, '/projects')).find((p) => p.name === PROJECT_NAME);
+	if (!project) throw new Error(`tasks: no project named "${PROJECT_NAME}"`);
+	const res = await todoistFetch(token, '/sync', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			commands: [
+				{
+					type: 'item_add',
+					uuid: add.requestId,
+					temp_id: add.requestId,
+					args: {
+						content: add.content,
+						project_id: project.id,
+						priority: add.priority,
+						section_id: add.sectionId
+					}
+				}
+			]
+		})
+	});
+	if (!res.ok) throw new Error(`tasks: Todoist /sync responded ${res.status}`);
+	const body = (await res.json()) as SyncResponse;
+	const id = body.temp_id_mapping?.[add.requestId];
+	if (body.sync_status?.[add.requestId] !== 'ok' || !id) {
+		throw new Error(`tasks: Todoist item_add failed: ${JSON.stringify(body.sync_status)}`);
+	}
+	const added = await todoistFetch(token, `/tasks/${encodeURIComponent(id)}`);
+	if (!added.ok) throw new Error(`tasks: Todoist /tasks/${id} responded ${added.status}`);
+	// A new Task is top level, in the Section it was added to.
+	const task = (await added.json()) as Task;
+	return toRow(task, 0, task.section_id);
+}
+
+export const POST: RequestHandler = async ({ request }) => {
+	const token = todoistToken();
+	if (!token) return json({ configured: false } satisfies TasksResponse, { status: 503 });
+	const add = parseAdd(await request.json().catch(() => undefined));
+	if (!add) return json({ error: 'Invalid Task' }, { status: 400 });
+	try {
+		const row = await addTask(token, add);
+		invalidate(TASKS_CACHE_KEY);
+		return json(row, { status: 201 });
+	} catch (err) {
+		console.error('tasks: could not add', err);
+		return json({ error: 'Could not add the Task' }, { status: 502 });
 	}
 };

@@ -52,3 +52,18 @@ export function restoreRows(
 	});
 	return rows;
 }
+
+/**
+ * `rows` with a newly added top-level `row` at the end of its Section's group, where Todoist
+ * puts a new Task: after the last row in that Section, or, when the Section has none yet,
+ * before the first row of a later Section in `sections` order. A row already present is kept.
+ */
+export function insertAdded(rows: TaskRow[], row: TaskRow, sections: { id: string }[]): TaskRow[] {
+	if (rows.some((r) => r.id === row.id)) return rows;
+	const order = [null, ...sections.map((s) => s.id)];
+	const rank = (sectionId: string | null) => order.indexOf(sectionId);
+	const last = rows.findLastIndex((r) => r.sectionId === row.sectionId);
+	const later = rows.findIndex((r) => rank(r.sectionId) > rank(row.sectionId));
+	const at = last !== -1 ? last + 1 : later !== -1 ? later : rows.length;
+	return [...rows.slice(0, at), row, ...rows.slice(at)];
+}

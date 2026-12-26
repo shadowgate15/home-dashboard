@@ -373,3 +373,30 @@ test('shows a long list of Tasks that scrolls inside the Tasks region', async ({
 
 	await expectNoPageOverflow(page);
 });
+
+test('opens the Add sheet from "+ Add Task" inside the top of the viewport without scrolling', async ({
+	page
+}) => {
+	await page.route('**/api/tasks', (route) =>
+		route.fulfill({
+			json: { configured: true, sections: [], tasks: [{ id: 't1', content: 'Chore' }] }
+		})
+	);
+	await page.goto('/');
+
+	const button = page
+		.getByRole('region', { name: 'Tasks' })
+		.getByRole('button', { name: 'Add Task', exact: true });
+	await expect(button).toBeVisible();
+	await expectNoPageOverflow(page);
+
+	await button.click();
+
+	const sheet = page.getByRole('form', { name: 'Add Task' });
+	await expect(sheet).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'Task name' })).toBeFocused();
+	const box = (await sheet.boundingBox())!;
+	expect(box.y).toBeGreaterThanOrEqual(0);
+	expect(box.y + box.height).toBeLessThanOrEqual(420);
+	await expectNoPageOverflow(page);
+});

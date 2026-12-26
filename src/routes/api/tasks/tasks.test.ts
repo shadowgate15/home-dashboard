@@ -5,6 +5,7 @@ import type { RequestHandler } from './$types';
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
 let GET: RequestHandler;
+let POST: RequestHandler;
 const call = () => GET({} as Parameters<RequestHandler>[0]);
 const callJson = async () => (await call()).json() as Promise<TasksResponse>;
 
@@ -14,7 +15,7 @@ const BASE = 'https://api.todoist.com/api/v1';
 async function load(env: { TODOIST_API_TOKEN?: string } = { TODOIST_API_TOKEN: 'tok' }) {
 	vi.resetModules();
 	vi.doMock('$app/env/private', () => ({ TODOIST_API_TOKEN: undefined, ...env }));
-	({ GET } = await import('./+server'));
+	({ GET, POST } = await import('./+server'));
 }
 
 const page = (results: unknown[], next_cursor: string | null = null) =>
@@ -464,5 +465,188 @@ describe('GET /api/tasks', () => {
 		vi.advanceTimersByTime(2000);
 		await call();
 		expect(fetchMock.mock.calls.length).toBe(calls * 2);
+	});
+});
+
+describe('POST /api/tasks', () => {
+	const addBody = {
+		requestId: '0b6f3c1e-8a4d-4f2b-9c7e-1d2a3b4c5d6e',
+		content: 'Buy milk',
+		priority: 1,
+		sectionId: null
+	};
+	const add = (body: unknown = addBody) =>
+		POST({
+			request: new Request('http://kiosk/api/tasks', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			})
+		} as Parameters<RequestHandler>[0]);
+
+	it('answers 503 not set up without calling Todoist when there is no token', async () => {
+		await load({});
+
+		const res = await add();
+
+		expect(res.status).toBe(503);
+		expect(await res.json()).toEqual({ configured: false });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	/** Todoist for an Add: projects, then Sync's item_add, then the new Task by id. */
+	function todoistAdd(
+		opts: {
+			sync?: () => Response;
+			added?: Record<string, unknown>;
+		} = {}
+	) {
+		fetchMock.mockImplementation((url) => {
+			const path = new URL(url).pathname.replace('/api/v1', '');
+			if (path === '/projects') return Promise.resolve(page([{ id: 'p1', name: 'Dashboard' }]));
+			if (path === '/sync') {
+				return Promise.resolve(
+					opts.sync?.() ??
+						Response.json({
+							sync_status: { [addBody.requestId]: 'ok' },
+							temp_id_mapping: { [addBody.requestId]: 'new1' }
+						})
+				);
+			}
+			if (path === '/tasks/new1') {
+				return Promise.resolve(
+					Response.json({
+						id: 'new1',
+						content: 'Buy milk',
+						section_id: null,
+						parent_id: null,
+						child_order: 7,
+						priority: 1,
+						labels: [],
+						description: '',
+						due: null,
+						...opts.added
+					})
+				);
+			}
+			if (path === '/sections' || path === '/tasks') return Promise.resolve(page([]));
+			return Promise.resolve(new Response('not found', { status: 404 }));
+		});
+	}
+	const syncCall = () => fetchMock.mock.calls.find(([u]) => new URL(u).pathname.endsWith('/sync'))!;
+
+	it('sends one item_add to the Tasks project, keyed by the request id, with the bearer token', async () => {
+		await load();
+		todoistAdd();
+
+		await add();
+
+		const [url, init] = syncCall();
+		expect(url).toBe(`${BASE}/sync`);
+		expect(init?.method).toBe('POST');
+		expect(init?.headers).toMatchObject({
+			Authorization: 'Bearer tok',
+			'Content-Type': 'application/json'
+		});
+		expect(JSON.parse(init!.body as string)).toEqual({
+			commands: [
+				{
+					type: 'item_add',
+					uuid: addBody.requestId,
+					temp_id: addBody.requestId,
+					args: { content: 'Buy milk', project_id: 'p1', priority: 1, section_id: null }
+				}
+			]
+		});
+	});
+
+	it('answers 201 with the added Task, read back from Todoist, as a TaskRow', async () => {
+		await load();
+		todoistAdd({ added: { priority: 4, labels: ['home'], due: { date: '2026-12-28' } } });
+
+		const res = await add();
+
+		expect(res.status).toBe(201);
+		expect(await res.json()).toEqual({
+			id: 'new1',
+			content: 'Buy milk',
+			depth: 0,
+			sectionId: null,
+			parentId: null,
+			priority: 4,
+			labels: ['home'],
+			due: { date: '2026-12-28', recurring: false }
+		});
+		expect(fetchMock.mock.calls.at(-1)![0]).toBe(`${BASE}/tasks/new1`);
+	});
+
+	const projectReads = () =>
+		fetchMock.mock.calls.filter(([u]) => new URL(u).pathname.endsWith('/projects')).length;
+
+	it('evicts the Tasks cache on success, so the next read reloads', async () => {
+		await load();
+		todoistAdd();
+		await call();
+		await call();
+		expect(projectReads()).toBe(1);
+
+		await add();
+		const before = projectReads();
+		await call();
+
+		expect(projectReads()).toBe(before + 1);
+	});
+
+	it('answers an error, and keeps the Tasks cache, when Todoist rejects the item_add', async () => {
+		await load();
+		todoistAdd({
+			sync: () =>
+				Response.json({
+					sync_status: { [addBody.requestId]: { error: 'Item content is empty' } },
+					temp_id_mapping: {}
+				})
+		});
+		await call();
+
+		const res = await add();
+		const before = projectReads();
+		await call();
+
+		expect(res.ok).toBe(false);
+		expect(projectReads()).toBe(before);
+	});
+
+	it('answers an error when Todoist cannot be reached', async () => {
+		await load();
+		fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+
+		expect((await add()).ok).toBe(false);
+	});
+
+	it.each([
+		['a blank title', { ...addBody, content: '   ' }],
+		['no request id', { ...addBody, requestId: '' }],
+		['a priority outside 1–4', { ...addBody, priority: 5 }],
+		['a non-string Section', { ...addBody, sectionId: 7 }],
+		['a title over 2048 characters', { ...addBody, content: 'x'.repeat(2049) }],
+		['a non-object body', 'milk']
+	])('answers 400 without calling Todoist for %s', async (_name, body) => {
+		await load();
+		todoistAdd();
+
+		expect((await add(body)).status).toBe(400);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('trims the title before sending it', async () => {
+		await load();
+		todoistAdd();
+
+		await add({ ...addBody, content: '  Buy milk  ' });
+
+		const body = JSON.parse(syncCall()[1]!.body as string) as {
+			commands: { args: { content: string } }[];
+		};
+		expect(body.commands[0].args.content).toBe('Buy milk');
 	});
 });
