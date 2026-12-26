@@ -1,3 +1,5 @@
+import { DAY_MS, isoDateToDay } from '#lib/iso-date.ts';
+
 /** The Add sheet's quick due-date chips. "Pick a date" is the native date input beside them. */
 export type DueChip = 'today' | 'tomorrow' | 'weekend' | 'nextweek';
 
@@ -8,13 +10,8 @@ export const DUE_CHIPS: { chip: DueChip; label: string }[] = [
 	{ chip: 'nextweek', label: 'Next week' }
 ];
 
-const DAY_MS = 86_400_000;
-
 /** `YYYY-MM-DD` as a whole number of days, so calendar arithmetic ignores zones and DST. */
-const toDay = (date: string) => {
-	const [y, m, d] = date.split('-').map(Number);
-	return Date.UTC(y, m - 1, d) / DAY_MS;
-};
+const toDay = (date: string) => isoDateToDay(date) ?? NaN;
 const fromDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
 
 /**

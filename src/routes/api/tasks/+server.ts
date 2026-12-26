@@ -46,7 +46,7 @@ type Task = {
 	parent_id: string | null;
 	child_order: number;
 	order_key?: string | null;
-	priority?: number;
+	priority?: TaskRow['priority'];
 	description?: string;
 	labels?: string[];
 	due?: { date: string; is_recurring?: boolean } | null;

@@ -1,6 +1,12 @@
 import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { descendantIds, insertAdded, restoreRows } from './tree';
-import type { AddFailure, AddTaskRequest, TaskRow, TasksResponse } from './types';
+import {
+	ADD_FAILURE_REASONS,
+	type AddFailure,
+	type AddTaskRequest,
+	type TaskRow,
+	type TasksResponse
+} from './types';
 
 export const TASKS_REFETCH_MS = 30 * 1000;
 export const TASKS_KEY = ['tasks'] as const;
@@ -62,15 +68,10 @@ export function createCompleteMutation() {
 	}));
 }
 
-const ADD_FAILURES = new Set<string>([
-	'upstream-unreachable',
-	'upstream-error',
-	'rate-limited',
-	'token-rejected',
-	'project-missing',
-	'section-missing',
-	'rejected'
-] satisfies AddFailure['reason'][]);
+const ADD_FAILURES = new Set<string>(ADD_FAILURE_REASONS);
+
+/** Why an Add failed, as the Kiosk tells it: the Host's reasons and two of its own. */
+export type AddErrorReason = AddFailure['reason'] | 'host-unreachable' | 'unknown';
 
 /**
  * Why an Add failed: the Host's reason, 'host-unreachable' when the Kiosk's own fetch threw,
@@ -78,7 +79,7 @@ const ADD_FAILURES = new Set<string>([
  */
 export class AddError extends Error {
 	constructor(
-		readonly reason: AddFailure['reason'] | 'host-unreachable' | 'unknown',
+		readonly reason: AddErrorReason,
 		/** Only for 'rejected': Todoist's own error text. */
 		readonly detail?: string
 	) {
@@ -131,7 +132,7 @@ export function createAddMutation() {
  * A random v4 UUID for an Add's `requestId`. `crypto.randomUUID` needs a secure context, which
  * the Kiosk's plain-HTTP LAN page isn't, but `crypto.getRandomValues` works everywhere.
  */
-export function newRequestId(): string {
+export function draftRequestId(): string {
 	const b = crypto.getRandomValues(new Uint8Array(16));
 	b[6] = (b[6] & 0x0f) | 0x40;
 	b[8] = (b[8] & 0x3f) | 0x80;

@@ -54,8 +54,8 @@ export function restoreRows(
 }
 
 /**
- * `rows` with a newly added top-level `row` at the end of its Section's group, where Todoist
- * puts a new Task: after the last row in that Section, or, when the Section has none yet,
+ * `rows` with an added top-level `row` at the end of its Section's group, where Todoist
+ * puts an added Task: after the last row in that Section, or, when the Section has none yet,
  * before the first row of a later Section in `sections` order. A row already present is kept.
  */
 export function insertAdded(rows: TaskRow[], row: TaskRow, sections: { id: string }[]): TaskRow[] {
