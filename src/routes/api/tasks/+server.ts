@@ -116,15 +116,11 @@ function inDisplayOrder(tasks: Task[], sections: Section[]) {
 			walk(children.get(t.id) ?? [], depth + 1, sectionId);
 		}
 	};
-	const used: { id: string; name: string }[] = [];
+	// Every Section, even one with no open Tasks, so the Add sheet can offer it.
+	const ordered = [...sections].sort((a, b) => a.section_order - b.section_order);
 	walk(roots.get(null) ?? [], 0, null);
-	for (const s of [...sections].sort((a, b) => a.section_order - b.section_order)) {
-		const list = roots.get(s.id);
-		if (!list?.length) continue; // a Section with no open Tasks gets no header
-		used.push({ id: s.id, name: s.name });
-		walk(list, 0, s.id);
-	}
-	return { sections: used, tasks: rows };
+	for (const s of ordered) walk(roots.get(s.id) ?? [], 0, s.id);
+	return { sections: ordered.map((s) => ({ id: s.id, name: s.name })), tasks: rows };
 }
 
 /** Permanent problems resolve to a cached 200 answer; anything else throws (transient). */
