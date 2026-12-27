@@ -116,6 +116,20 @@ describe('PanelFrame', () => {
 			expect(indicatorText()).toBe('as of 8:05 AM');
 		});
 
+		it('drops the indicator once every part is fresh again', async () => {
+			const screen = await render(PanelFrameHarness, {
+				query: fresh,
+				data: 'Agenda',
+				parts: [at('2026-11-29T14:05:00Z')]
+			});
+			await expect.element(indicator()).toBeVisible();
+
+			await screen.rerender({ parts: [freshPart] });
+
+			await expect.element(indicator()).not.toBeInTheDocument();
+			await expect.element(content()).toBeVisible();
+		});
+
 		it('ignores a stale part with no known time when another time is known', async () => {
 			await render(PanelFrameHarness, {
 				query: fresh,

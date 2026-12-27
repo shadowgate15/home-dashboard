@@ -239,6 +239,9 @@ describe('Tasks Panel', () => {
 		const c = (await screen).container;
 		const scroller = c.querySelector('[data-scroll]') as HTMLElement;
 		expect(scroller.contains(c.querySelector('[data-testid=stale-indicator]'))).toBe(false);
+		expect(scroller.querySelector('li')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			c.querySelector('[data-testid=stale-indicator]')!.getBoundingClientRect().bottom
+		);
 	});
 
 	it('is Unavailable when the first fetch fails, then shows the list once a fetch succeeds', async () => {

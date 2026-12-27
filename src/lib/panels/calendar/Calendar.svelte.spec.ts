@@ -496,6 +496,9 @@ describe('Calendar Panel Stale', () => {
 		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
 		await expect.element(page.getByText('Dentist')).toBeVisible();
 		expect(asOfText(container)).toBe('as of 8:05 AM');
+		expect(container.querySelector('h2')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			stale(container)!.getBoundingClientRect().bottom
+		);
 	});
 });
 
