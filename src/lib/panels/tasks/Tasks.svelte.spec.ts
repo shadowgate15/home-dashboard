@@ -241,6 +241,22 @@ describe('Tasks Panel', () => {
 		expect(scroller.contains(c.querySelector('[data-testid=stale-indicator]'))).toBe(false);
 	});
 
+	it('is Unavailable when the first fetch fails, then shows the list once a fetch succeeds', async () => {
+		const { client, screen } = renderPanel(Promise.resolve(new Response('x', { status: 502 })));
+		const addButton = page.getByRole('button', { name: 'Add Task', exact: true });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		expect((await screen).container.textContent.trim()).toBe('');
+		await expect.element(addButton).not.toBeInTheDocument();
+
+		fetchMock.mockResolvedValue(Response.json(tasksBody(2)));
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+
+		await expect.element(page.getByText('Task number 0')).toBeVisible();
+		await expect.element(addButton).toBeVisible();
+		await expect.element(page.getByTestId('stale-indicator')).not.toBeInTheDocument();
+	});
+
 	it('shows a muted "All done" above a check glyph when there are no open Tasks', async () => {
 		const { screen } = renderPanel(Promise.resolve(Response.json(tasksBody(0))));
 

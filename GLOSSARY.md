@@ -24,6 +24,8 @@
 
 **Stale**: The state of a Panel whose latest fetch failed. The Panel keeps showing its last good data and adds a visible indicator. A Stale Panel never goes blank.
 
+**Unavailable**: The state of a Panel whose first fetch failed, so it has no data to show. It shows the Stale indicator alone, with no "as of" time and no error text, until a fetch succeeds. It is not Stale, which needs earlier data. A Panel that isn't set up is not Unavailable either: its fetch worked, and it shows a message.
+
 **Night mode**: A dimmed Dashboard theme that turns on during a configured overnight window.
 
 **Seasonal theme**: A named set of palette, background, ambient effect and decorations that is active during a date window. Christmas and New Year's are defined. It is chosen from the Kiosk's local date, and the `SEASONAL_THEME` env var can force one or turn themes off.

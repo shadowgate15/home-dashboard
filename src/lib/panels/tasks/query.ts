@@ -1,4 +1,5 @@
 import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+import { fetchPanel } from '../fetchPanel';
 import { descendantIds, insertAdded, restoreRows } from './tree';
 import {
 	ADD_FAILURE_REASONS,
@@ -14,11 +15,7 @@ export const TASKS_KEY = ['tasks'] as const;
 export function createTasksQuery() {
 	return createQuery<TasksResponse>(() => ({
 		queryKey: TASKS_KEY,
-		queryFn: async () => {
-			const res = await fetch('/api/tasks');
-			if (!res.ok) throw new Error(`Tasks responded ${res.status}`);
-			return (await res.json()) as TasksResponse;
-		},
+		queryFn: () => fetchPanel<TasksResponse>('tasks'),
 		refetchInterval: TASKS_REFETCH_MS,
 		refetchOnReconnect: true
 	}));
