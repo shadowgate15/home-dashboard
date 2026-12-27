@@ -1,4 +1,9 @@
 // Provider-neutral shape of /api/tasks.
+import type { ApiPriority } from './priority';
+
+/** A Section of the Tasks project, as the Panel names it. */
+export type SectionRef = { id: string; name: string };
+
 export type TaskDue = {
 	/** Calendar date, 'YYYY-MM-DD': local for a floating due, UTC when `instant` is set. */
 	date: string;
@@ -17,8 +22,7 @@ export type TaskRow = {
 	/** The Section the Task sits in (a subtask shares its parent's); null outside any Section. */
 	sectionId: string | null;
 	parentId: string | null;
-	/** Todoist's API priority: 4 is the most urgent (p1), 1 the default. */
-	priority?: number;
+	priority?: ApiPriority;
 	description?: string;
 	labels?: string[];
 	due?: TaskDue;
@@ -27,4 +31,37 @@ export type TaskRow = {
 export type TasksResponse =
 	| { configured: false }
 	| { configured: true; problem: 'token-rejected' | 'project-missing' }
-	| { configured: true; sections: { id: string; name: string }[]; tasks: TaskRow[] };
+	| { configured: true; sections: SectionRef[]; tasks: TaskRow[] };
+
+/** The longest title an Add accepts. Todoist silently cuts a longer one to this length. */
+export const ADD_TITLE_MAX = 2048;
+
+/** The Kiosk's request to Add a Task. */
+export type AddTaskRequest = {
+	/** One per draft, so a repeated attempt is applied at most once. */
+	requestId: string;
+	/** Trimmed and non-empty. */
+	content: string;
+	/** `YYYY-MM-DD`, resolved on the Kiosk in its own zone. Absent for no due date. */
+	dueDate?: string;
+	priority: ApiPriority;
+	sectionId: string | null;
+};
+
+/** Every reason the Host gives for not adding a Task. */
+export const ADD_FAILURE_REASONS = [
+	'upstream-unreachable',
+	'upstream-error',
+	'rate-limited',
+	'token-rejected',
+	'project-missing',
+	'section-missing',
+	'rejected'
+] as const;
+
+/** Why the Host could not Add a Task. */
+export type AddFailure = {
+	reason: (typeof ADD_FAILURE_REASONS)[number];
+	/** Only for 'rejected': Todoist's own short error text. */
+	message?: string;
+};

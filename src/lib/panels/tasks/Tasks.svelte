@@ -1,10 +1,13 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
+	import Plus from '@lucide/svelte/icons/plus';
 	import StaleIndicator, { STALE_TOP_PADDING } from '../StaleIndicator.svelte';
-	import { onDestroy } from 'svelte';
+	import { flushSync, onDestroy } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
+	import AddSheet from './AddSheet.svelte';
 	import { dueLabel } from './dueLabel';
 	import { createTasksQuery, createCompleteMutation } from './query';
+	import { PRIORITY_RING, toDisplayPriority } from './priority';
 	import { descendantIds, hasPendingAncestor } from './tree';
 	import type { TaskDue, TaskRow } from './types';
 
@@ -16,9 +19,6 @@
 	// All default to the Kiosk's own; tests pass them to pin the output.
 	let { locale, timeZone, now }: { locale?: string; timeZone?: string; now?: Date } = $props();
 
-	// API priority 4 is p1. Anything else (1, or absent) is the muted default.
-	const PRIORITY_RING: Record<number, string> = { 4: 'border-p1', 3: 'border-p2', 2: 'border-p3' };
-
 	const query = createTasksQuery();
 
 	const data = $derived(query.data);
@@ -28,6 +28,10 @@
 	const isStale = $derived(query.isError && !!list);
 
 	const complete = createCompleteMutation();
+
+	let adding = $state(false);
+	// flushSync, so the title field exists and takes focus inside the tap's gesture.
+	const openAdd = () => flushSync(() => (adding = true));
 
 	// Pending Tasks are client state keyed by id, so a refetch mid-window keeps them struck.
 	// `sent` marks those whose window ended and whose mutation is in flight: they can no
@@ -114,20 +118,20 @@
 	};
 </script>
 
-<div class="relative h-full">
+<div class="relative flex h-full flex-col">
 	{#if isStale}
 		<StaleIndicator dataUpdatedAt={query.dataUpdatedAt} {locale} {timeZone} />
 	{/if}
 	{#if data?.configured === false}
-		<div class="flex h-full items-center justify-center p-[4cqi]">
+		<div class="flex flex-1 items-center justify-center p-[4cqi]">
 			<p class="text-[5cqi] text-muted">Tasks not set up</p>
 		</div>
 	{:else if problem}
-		<div class="flex h-full items-center justify-center p-[4cqi] text-center">
+		<div class="flex flex-1 items-center justify-center p-[4cqi] text-center">
 			<p class="text-[5cqi] text-muted">{problemMessages[problem]}</p>
 		</div>
 	{:else if list && list.tasks.length === 0}
-		<div class="flex h-full flex-col items-center justify-center gap-[2cqi] p-[4cqi]">
+		<div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-[2cqi] p-[4cqi]">
 			<Check class="size-[16cqi] text-muted" aria-hidden="true" />
 			<p class="text-[5cqi] text-muted">All done</p>
 		</div>
@@ -136,7 +140,7 @@
 		{@const sections = new Map(list.sections.map((s) => [s.id, s.name]))}
 		<ul
 			data-scroll
-			class="flex h-full flex-col gap-[2cqi] overflow-y-auto overscroll-contain p-[3cqi] {isStale
+			class="flex min-h-0 flex-1 flex-col gap-[2cqi] overflow-y-auto overscroll-contain p-[3cqi] {isStale
 				? STALE_TOP_PADDING
 				: ''}"
 		>
@@ -166,9 +170,9 @@
 					>
 						<span
 							data-priority-ring
-							class="flex size-6 items-center justify-center rounded-full border-2 {(task.priority &&
-								PRIORITY_RING[task.priority]) ||
-								'border-muted'} {isPending ? 'bg-accent text-canvas' : ''}"
+							class="flex size-6 items-center justify-center rounded-full border-2 {PRIORITY_RING[
+								toDisplayPriority(task.priority ?? 1)
+							] ?? 'border-muted'} {isPending ? 'bg-accent text-canvas' : ''}"
 						>
 							{#if isPending}<Check class="size-4" aria-hidden="true" />{/if}
 						</span>
@@ -209,6 +213,26 @@
 				</li>
 			{/each}
 		</ul>
+	{/if}
+	{#if list}
+		<div class="shrink-0 p-[3cqi] pt-0">
+			<button
+				type="button"
+				class="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-muted/40 text-[5.5cqi] font-semibold text-text active:bg-muted/20"
+				onclick={openAdd}
+			>
+				<Plus class="size-[6cqi]" aria-hidden="true" /> Add Task
+			</button>
+		</div>
+	{/if}
+	{#if adding}
+		<AddSheet
+			sections={list?.sections ?? []}
+			{locale}
+			{timeZone}
+			{now}
+			onclose={() => (adding = false)}
+		/>
 	{/if}
 </div>
 
