@@ -328,8 +328,9 @@ test.describe('Seasonal theme', () => {
 });
 
 test('keeps the page still when a busy day scrolls inside the Calendar Panel', async ({ page }) => {
-	const base = new Date();
-	base.setHours(23, 0, 0, 0);
+	// Fixed at noon: finished events are hidden, so late in the real day none would be left.
+	await page.clock.setFixedTime(new Date(2026, 10, 28, 12));
+	const base = new Date(2026, 10, 28, 23);
 	const events = Array.from({ length: 15 }, (_, i) => ({
 		id: `e${i}`,
 		calendarId: '0',
