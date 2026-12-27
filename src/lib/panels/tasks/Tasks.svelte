@@ -44,6 +44,9 @@
 	// the marker is dropped and the normal due label returns, so nothing sticks.
 	let awaiting = $state<Record<string, { due?: string; at: number }>>({});
 	let flash = $state<Record<string, string>>({});
+	// Tasks whose completion failed and was rolled back. The message stays, with no timer, until
+	// the Task is tapped again or leaves the list, so whoever next looks at the Kiosk sees it.
+	let failed = $state<Record<string, true>>({});
 	const timers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
 
 	/** One comparable string per due, so a time-only move (same day) counts as moved. */
@@ -59,6 +62,7 @@
 		const { id } = task;
 		if (sent[id]) return;
 		if (id in pending) return cancel(id); // undo: nothing is sent
+		delete failed[id];
 		pending[id] = true;
 		timers.set(
 			id,
@@ -73,7 +77,9 @@
 						if (task.due?.recurring)
 							awaiting[id] = { due: dueKey(task.due), at: query.dataUpdatedAt };
 					})
-					.catch(() => {}) // the mutation's onError rolls the Task back
+					.catch(() => {
+						failed[id] = true; // the mutation's onError has rolled the Task back
+					})
 					.finally(() => {
 						delete sent[id];
 						delete pending[id];
@@ -87,6 +93,7 @@
 		if (!list) return;
 		const ids = new Set(list.tasks.map((t) => t.id));
 		for (const id of Object.keys(pending)) if (!ids.has(id) && !sent[id]) cancel(id);
+		for (const id of Object.keys(failed)) if (!ids.has(id)) delete failed[id];
 	});
 
 	// The refetch after a recurring completion: flash the next due if it moved, then clear.
@@ -208,6 +215,8 @@
 							<div class="h-1 w-full overflow-hidden rounded bg-muted/30" aria-hidden="true">
 								<div class="drain h-full bg-accent" style:--undo-ms="{UNDO_MS}ms"></div>
 							</div>
+						{:else if task.id in failed}
+							<p role="alert" class="text-[4.5cqi] font-semibold text-danger">Couldn't complete</p>
 						{/if}
 					</div>
 				</li>
