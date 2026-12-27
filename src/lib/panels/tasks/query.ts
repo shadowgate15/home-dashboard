@@ -33,7 +33,12 @@ export function createCompleteMutation() {
 	return createMutation<void, Error, string, { previous: TasksResponse | undefined }>(() => ({
 		retry: 1,
 		mutationFn: async (id) => {
-			const res = await fetch(`/api/tasks/${encodeURIComponent(id)}/complete`, { method: 'POST' });
+			const res = await fetch(`/api/tasks/${encodeURIComponent(id)}/complete`, {
+				method: 'POST',
+				// Without it SvelteKit's CSRF check treats the bodyless POST as a form and, behind the
+				// ingress, answers 403.
+				headers: { 'Content-Type': 'application/json' }
+			});
 			if (!res.ok) throw new Error(`Complete responded ${res.status}`);
 		},
 		onMutate: async (id) => {

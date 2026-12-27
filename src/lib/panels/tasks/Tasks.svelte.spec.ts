@@ -478,6 +478,19 @@ describe('completing a Task', () => {
 		expect(container.textContent).toContain('Bravo');
 	});
 
+	// Behind the ingress SvelteKit takes its own origin to be https, so its CSRF check answers 403
+	// to a POST with a form content type or none at all.
+	it('sends the completion as JSON, so the CSRF check lets it through', async () => {
+		await mount();
+
+		circle('Complete').click();
+		await tick(5000);
+
+		const [url, init] = completes()[0];
+		const sent = new Request(new URL(url, location.href), init);
+		expect(sent.headers.get('content-type')).toBe('application/json');
+	});
+
 	it('keeps the row struck through a refetch mid-window', async () => {
 		const { client, container } = await mount();
 
@@ -621,6 +634,52 @@ describe('completing a Task', () => {
 		expect(container.textContent).toContain('Alpha');
 		expect(row(container, 'Alpha').querySelector('.line-through')).toBeNull();
 		expect(container.querySelector('[data-testid=stale-indicator]')).toBeNull();
+	});
+
+	it('says a failed completion failed until the Task is tapped again', async () => {
+		completeStatus = 502;
+		const { container } = await mount();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		circle('Complete').click();
+		await tick(5000);
+		expect(container.textContent).not.toContain("Couldn't complete"); // still retrying
+		await tick(5000); // retry delay
+		await tick(60_000); // refetches don't clear it
+
+		expect(row(container, 'Alpha').querySelector('[role=alert]')?.textContent).toBe(
+			"Couldn't complete"
+		);
+		expect(row(container, 'Bravo').querySelector('[role=alert]')).toBeNull();
+
+		completeStatus = 204;
+		circle('Complete').click();
+		await tick(10);
+		expect(container.querySelector('[role=alert]')).toBeNull();
+		await tick(5000);
+		await tick(50);
+		expect(container.textContent).not.toContain('Alpha');
+	});
+
+	it('forgets a failed completion once the Task leaves the list', async () => {
+		completeStatus = 502;
+		const { client, container } = await mount();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		circle('Complete').click();
+		await tick(5000);
+		await tick(5000); // retry delay
+		expect(container.querySelector('[role=alert]')).not.toBeNull();
+
+		const all = server;
+		server = [{ id: 'b', content: 'Bravo' }];
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+		await tick(50);
+		server = all; // reopened in Todoist
+		await client.invalidateQueries({ queryKey: ['tasks'] });
+		await tick(50);
+
+		expect(container.textContent).toContain('Alpha');
+		expect(container.querySelector('[role=alert]')).toBeNull();
 	});
 
 	it('still completes while the Panel is Stale', async () => {
