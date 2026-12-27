@@ -5,7 +5,7 @@ every state but the data itself:
 
 - **loading**: a quiet surface.
 - **not set up**: `message`, never with the indicator.
-- **Unavailable** (the first fetch failed): the indicator alone.
+- **Unavailable** (the first fetch failed): the indicator alone, also while it fetches again.
 - **Stale** (a later fetch failed, or one of `parts` is stale): the data plus the indicator,
   with "as of" the oldest known time among what is stale.
 
@@ -28,7 +28,7 @@ while Stale. The snippet sits in a full-height flex column.
 		children
 	}: {
 		/** The Panel's query. */
-		query: { isError: boolean; dataUpdatedAt: number };
+		query: { isError: boolean; errorUpdateCount: number; dataUpdatedAt: number };
 		/** What the Panel shows; undefined while there is nothing to show. */
 		data?: T;
 		/** Shown in place of the data when the Panel isn't set up. */
@@ -46,7 +46,9 @@ while Stale. The snippet sits in a full-height flex column.
 	const hasData = $derived(data !== undefined);
 	const staleParts = $derived(parts.filter((p) => p.stale));
 	const isStale = $derived(hasData && (query.isError || staleParts.length > 0));
-	const isUnavailable = $derived(!hasData && query.isError);
+	// Not isError: with no data, TanStack Query clears the error on every refetch, which would
+	// blink the indicator off until the retries run out.
+	const isUnavailable = $derived(!hasData && query.errorUpdateCount > 0);
 
 	const asOf = $derived.by(() => {
 		if (!isStale) return;

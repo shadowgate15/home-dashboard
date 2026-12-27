@@ -252,8 +252,16 @@ describe('Tasks Panel', () => {
 		expect((await screen).container.textContent.trim()).toBe('');
 		await expect.element(addButton).not.toBeInTheDocument();
 
-		fetchMock.mockResolvedValue(Response.json(tasksBody(2)));
-		await client.invalidateQueries({ queryKey: ['tasks'] });
+		// The indicator stays up while the next fetch is in flight.
+		let respond!: (res: Response) => void;
+		fetchMock.mockReturnValue(new Promise((resolve) => (respond = resolve)));
+		const refetched = client.invalidateQueries({ queryKey: ['tasks'] });
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+
+		respond(Response.json(tasksBody(2)));
+		await refetched;
 
 		await expect.element(page.getByText('Task number 0')).toBeVisible();
 		await expect.element(addButton).toBeVisible();

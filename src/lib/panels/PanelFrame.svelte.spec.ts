@@ -6,10 +6,13 @@ import PanelFrameHarness from './PanelFrameHarness.svelte';
 const FETCHED = Date.parse('2026-11-29T15:00:00Z'); // 9:00 AM in Chicago
 const PIN = { locale: 'en-US', timeZone: 'America/Chicago' };
 
-const loading = { isError: false, dataUpdatedAt: 0 };
-const firstFetchFailed = { isError: true, dataUpdatedAt: 0 };
-const fresh = { isError: false, dataUpdatedAt: FETCHED };
-const laterFetchFailed = { isError: true, dataUpdatedAt: FETCHED };
+const loading = { isError: false, errorUpdateCount: 0, dataUpdatedAt: 0 };
+const firstFetchFailed = { isError: true, errorUpdateCount: 1, dataUpdatedAt: 0 };
+// With no data, TanStack Query clears the error when it fetches again.
+const fetchingAgain = { isError: false, errorUpdateCount: 1, dataUpdatedAt: 0 };
+const fresh = { isError: false, errorUpdateCount: 0, dataUpdatedAt: FETCHED };
+const recovered = { ...fresh, errorUpdateCount: 1 };
+const laterFetchFailed = { isError: true, errorUpdateCount: 1, dataUpdatedAt: FETCHED };
 
 const indicator = () => page.getByTestId('stale-indicator');
 const content = () => page.getByTestId('content');
@@ -44,9 +47,16 @@ describe('PanelFrame', () => {
 			expect(container.textContent.trim()).toBe('');
 		});
 
+		it('keeps the icon up while fetching again', async () => {
+			await render(PanelFrameHarness, { query: fetchingAgain, data: undefined });
+
+			await expect.element(indicator()).toBeVisible();
+			expect(indicatorText()).toBe('');
+		});
+
 		it('gives way to the data once a fetch succeeds', async () => {
 			const screen = await render(PanelFrameHarness, { query: firstFetchFailed, data: undefined });
-			await screen.rerender({ query: fresh, data: 'Forecast' });
+			await screen.rerender({ query: recovered, data: 'Forecast' });
 
 			await expect.element(content()).toHaveTextContent('Forecast');
 			await expect.element(indicator()).not.toBeInTheDocument();
@@ -87,7 +97,7 @@ describe('PanelFrame', () => {
 			const { bottom } = indicator().element().getBoundingClientRect();
 			expect(top + topPadding()).toBeGreaterThanOrEqual(bottom);
 
-			await screen.rerender({ query: fresh });
+			await screen.rerender({ query: recovered });
 			await expect.element(indicator()).not.toBeInTheDocument();
 			expect(topPadding()).toBeCloseTo(12, 0);
 		});
