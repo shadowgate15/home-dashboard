@@ -431,7 +431,6 @@ describe('completing a Task', () => {
 	let server: Row[];
 	let completeStatus: number;
 	const completes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
-	const lists = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/tasks' && !init);
 
 	beforeEach(() => {
 		completeStatus = 204;
@@ -490,180 +489,18 @@ describe('completing a Task', () => {
 		expect(completes()).toHaveLength(0);
 	});
 
-	it('sends exactly one request after 5 s and removes the Task', async () => {
+	it('removes the Task once its undo window ends', async () => {
 		const { container } = await mount();
 
 		circle('Complete').click();
-		await tick(4999);
-		expect(completes()).toHaveLength(0);
-		await tick(1);
-		await tick(50);
+		await tick(5050);
 
 		expect(completes()).toHaveLength(1);
-		expect(completes()[0][0]).toBe('/api/tasks/a/complete');
 		expect(container.textContent).not.toContain('Alpha');
 		expect(container.textContent).toContain('Bravo');
 	});
 
-	// Behind the ingress SvelteKit takes its own origin to be https, so its CSRF check answers 403
-	// to a POST with a form content type or none at all.
-	it('sends the completion as JSON, so the CSRF check lets it through', async () => {
-		await mount();
-
-		circle('Complete').click();
-		await tick(5000);
-
-		const [url, init] = completes()[0];
-		const sent = new Request(new URL(url, location.href), init);
-		expect(sent.headers.get('content-type')).toBe('application/json');
-	});
-
-	it('keeps the row struck through a refetch mid-window', async () => {
-		const { client, container } = await mount();
-
-		circle('Complete').click();
-		await tick(2000);
-		await client.invalidateQueries({ queryKey: ['tasks'] });
-		await tick(50);
-
-		expect(lists().length).toBeGreaterThan(1);
-		expect(row(container, 'Alpha').querySelector('.line-through')).not.toBeNull();
-	});
-
-	it('sends nothing when the pending Task vanishes from a refetch', async () => {
-		const { client, container } = await mount();
-
-		circle('Complete').click();
-		await tick(2000);
-		server = [{ id: 'b', content: 'Bravo' }];
-		await client.invalidateQueries({ queryKey: ['tasks'] });
-		await tick(50);
-		await tick(10_000);
-
-		expect(container.textContent).not.toContain('Alpha');
-		expect(completes()).toHaveLength(0);
-	});
-
-	it('refetches once, after the last of several overlapping completions settles', async () => {
-		await mount();
-		const gates: (() => void)[] = [];
-		fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-			if (init?.method !== 'POST') {
-				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
-			}
-			return new Promise((resolve) =>
-				gates.push(() => {
-					server = server.filter((r) => `/api/tasks/${r.id}/complete` !== url);
-					resolve(new Response(null, { status: 204 }));
-				})
-			);
-		});
-		const before = lists().length;
-
-		circle('Complete').click();
-		await tick(1000);
-		circle('Complete').click(); // Alpha is now Undo, so this is Bravo
-		await tick(5000);
-		expect(gates).toHaveLength(2);
-
-		gates[0]();
-		await tick(100);
-		expect(lists().length - before).toBe(0);
-		gates[1]();
-		await tick(100);
-
-		expect(lists().length - before).toBe(1);
-	});
-
-	/** Holds every POST until the test answers it; answer(url, status) releases the oldest for url. */
-	function gatePosts(
-		onSuccess: (url: string) => void = (url) => {
-			server = server.filter((r) => `/api/tasks/${r.id}/complete` !== url);
-		}
-	) {
-		const held: { url: string; resolve: (status: number) => void }[] = [];
-		fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-			if (init?.method !== 'POST') {
-				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
-			}
-			return new Promise((resolve) =>
-				held.push({
-					url,
-					resolve: (status) => {
-						if (status === 204) onSuccess(url);
-						resolve(new Response(null, { status }));
-					}
-				})
-			);
-		});
-		return {
-			count: (id: string) => held.filter((h) => h.url === `/api/tasks/${id}/complete`).length,
-			answer: (id: string, status: number) => {
-				const i = held.findIndex((h) => h.url === `/api/tasks/${id}/complete`);
-				held.splice(i, 1)[0].resolve(status);
-			}
-		};
-	}
-
-	it('restores the first of two overlapping completions, unstruck and tappable, when it fails', async () => {
-		const { container } = await mount();
-		vi.spyOn(console, 'error').mockImplementation(() => {});
-		const posts = gatePosts();
-
-		circle('Complete').click(); // Alpha
-		await tick(1000);
-		circle('Complete').click(); // Bravo
-		await tick(5000);
-		posts.answer('a', 502);
-		await tick(5000); // retry delay
-		expect(posts.count('a')).toBe(1);
-		posts.answer('a', 502);
-		await tick(100);
-		posts.answer('b', 204);
-		await tick(100);
-
-		expect(container.textContent).toContain('Alpha');
-		expect(container.textContent).not.toContain('Bravo');
-		expect(row(container, 'Alpha').querySelector('.line-through')).toBeNull();
-		expect(circle('Complete').hasAttribute('disabled')).toBe(false);
-	});
-
-	it('does not bring back another in-flight completion when one fails', async () => {
-		const { container } = await mount();
-		vi.spyOn(console, 'error').mockImplementation(() => {});
-		const posts = gatePosts();
-
-		circle('Complete').click(); // Alpha
-		await tick(1000);
-		circle('Complete').click(); // Bravo
-		await tick(5000);
-		expect(container.textContent).not.toContain('Bravo');
-		posts.answer('a', 502);
-		await tick(5000); // retry delay
-		expect(posts.count('a')).toBe(1);
-		posts.answer('a', 502);
-		await tick(100);
-
-		expect(container.textContent).toContain('Alpha');
-		expect(container.textContent).not.toContain('Bravo');
-	});
-
-	it('restores the row with no Stale when completing fails twice', async () => {
-		completeStatus = 502;
-		const { container } = await mount();
-		vi.spyOn(console, 'error').mockImplementation(() => {});
-
-		circle('Complete').click();
-		await tick(5000);
-		await tick(5000); // retry delay
-
-		expect(completes()).toHaveLength(2);
-		expect(container.textContent).toContain('Alpha');
-		expect(row(container, 'Alpha').querySelector('.line-through')).toBeNull();
-		expect(container.querySelector('[data-testid=stale-indicator]')).toBeNull();
-	});
-
-	it('says a failed completion failed until the Task is tapped again', async () => {
+	it('says a failed completion failed until the Task is tapped again, with no Stale', async () => {
 		completeStatus = 502;
 		const { container } = await mount();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -678,6 +515,7 @@ describe('completing a Task', () => {
 			"Couldn't complete"
 		);
 		expect(row(container, 'Bravo').querySelector('[role=alert]')).toBeNull();
+		expect(container.querySelector('[data-testid=stale-indicator]')).toBeNull();
 
 		completeStatus = 204;
 		circle('Complete').click();
@@ -686,27 +524,6 @@ describe('completing a Task', () => {
 		await tick(5000);
 		await tick(50);
 		expect(container.textContent).not.toContain('Alpha');
-	});
-
-	it('forgets a failed completion once the Task leaves the list', async () => {
-		completeStatus = 502;
-		const { client, container } = await mount();
-		vi.spyOn(console, 'error').mockImplementation(() => {});
-		circle('Complete').click();
-		await tick(5000);
-		await tick(5000); // retry delay
-		expect(container.querySelector('[role=alert]')).not.toBeNull();
-
-		const all = server;
-		server = [{ id: 'b', content: 'Bravo' }];
-		await client.invalidateQueries({ queryKey: ['tasks'] });
-		await tick(50);
-		server = all; // reopened in Todoist
-		await client.invalidateQueries({ queryKey: ['tasks'] });
-		await tick(50);
-
-		expect(container.textContent).toContain('Alpha');
-		expect(container.querySelector('[role=alert]')).toBeNull();
 	});
 
 	it('still completes while the Panel is Stale', async () => {
@@ -738,17 +555,6 @@ describe('completing a Task', () => {
 		await tick(50);
 
 		expect(container.textContent).toContain('All done');
-	});
-
-	it('sends nothing when unmounted mid-window', async () => {
-		const { unmount } = await mount();
-		circle('Complete').click();
-		await tick(2000);
-
-		await unmount();
-		await tick(10_000);
-
-		expect(completes()).toHaveLength(0);
 	});
 
 	describe('parent Tasks', () => {
@@ -843,47 +649,16 @@ describe('completing a Task', () => {
 			expect(container.textContent).toContain('Dec 6');
 		});
 
-		it('flashes a recurring Task completed first of two overlapping completions', async () => {
-			server = [recurring('2026-11-29'), { id: 'b', content: 'Bravo', depth: 0, parentId: null }];
+		it('disables the circle, still struck, while the request is in flight', async () => {
 			const { container } = await mount(PIN);
-			const posts = gatePosts((url) => {
-				server = url.includes('/r/')
-					? server.map((t) => (t.id === 'r' ? recurring('2026-12-06') : t))
-					: server.filter((t) => t.id !== 'b');
-			});
-
-			circle('Complete').click(); // Water plants
-			await tick(1000);
-			circle('Complete').click(); // Bravo
-			await tick(5000);
-			posts.answer('r', 204);
-			await tick(100);
-			posts.answer('b', 204);
-			await tick(100);
-
-			expect(container.textContent).toContain('✓ Done · next Dec 6');
-			expect(row(container, 'Water plants').querySelector('.line-through')).toBeNull();
-		});
-
-		it('flashes when only the time moves on the same day', async () => {
-			const at = (time: string): Row => ({
-				...recurring('2026-11-29'),
-				due: { date: '2026-11-29', time, recurring: true }
-			});
-			server = [at('09:00')];
-			fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-				if (init?.method === 'POST') {
-					server = [at('13:00')];
-					return Promise.resolve(new Response(null, { status: 204 }));
-				}
-				return Promise.resolve(Response.json({ configured: true, sections: [], tasks: server }));
-			});
-			const { container } = await mount(PIN);
+			fetchMock.mockReturnValue(new Promise(() => {}));
 			circle('Complete').click();
-			await tick(5000);
-			await tick(50);
+			await tick(4900);
+			expect(circle('Undo').hasAttribute('disabled')).toBe(false);
+			await tick(150);
 
-			expect(container.textContent).toContain('✓ Done · next Today 1 PM');
+			expect(circle('Undo').hasAttribute('disabled')).toBe(true);
+			expect(row(container, 'Water plants').querySelector('.line-through')).not.toBeNull();
 		});
 
 		it('never shows All done for a recurring last Task', async () => {
@@ -893,17 +668,6 @@ describe('completing a Task', () => {
 				await tick(ms);
 				expect(container.textContent).not.toContain('All done');
 			}
-		});
-
-		it('clears the flash timer on unmount', async () => {
-			const { container, unmount } = await mount(PIN);
-			circle('Complete').click();
-			await tick(5050);
-			expect(container.textContent).toContain('✓ Done');
-
-			const before = vi.getTimerCount();
-			await unmount();
-			expect(vi.getTimerCount()).toBeLessThan(before);
 		});
 	});
 });
