@@ -1,8 +1,9 @@
 import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { fetchPanel } from '../fetchPanel';
-import { descendantIds, insertAdded, restoreRows } from './tree';
+import { insertAdded } from './tree';
 import {
 	ADD_FAILURE_REASONS,
+	taskList,
 	type AddFailure,
 	type AddTaskRequest,
 	type TaskRow,
@@ -18,55 +19,6 @@ export function createTasksQuery() {
 		queryFn: () => fetchPanel<TasksResponse>('tasks'),
 		refetchInterval: TASKS_REFETCH_MS,
 		refetchOnReconnect: true
-	}));
-}
-
-/**
- * Completes a Task: removes it and its subtasks (as Todoist does), or keeps a recurring one
- * in place for the refetch to move to its next date. Removes it optimistically; on failure puts back
- * only this Task and its subtasks (no Stale), so another completion still in flight stays removed. */
-export function createCompleteMutation() {
-	const client = useQueryClient();
-	return createMutation<void, Error, string, { previous: TasksResponse | undefined }>(() => ({
-		retry: 1,
-		mutationFn: async (id) => {
-			const res = await fetch(`/api/tasks/${encodeURIComponent(id)}/complete`, {
-				method: 'POST',
-				// Without it SvelteKit's CSRF check treats the bodyless POST as a form and, behind the
-				// ingress, answers 403.
-				headers: { 'Content-Type': 'application/json' }
-			});
-			if (!res.ok) throw new Error(`Complete responded ${res.status}`);
-		},
-		onMutate: async (id) => {
-			await client.cancelQueries({ queryKey: TASKS_KEY });
-			const previous = client.getQueryData<TasksResponse>(TASKS_KEY);
-			client.setQueryData<TasksResponse>(TASKS_KEY, (old) => {
-				if (!old?.configured || !('tasks' in old)) return old;
-				if (old.tasks.find((t) => t.id === id)?.due?.recurring) return old;
-				const gone = descendantIds(old.tasks, id).add(id);
-				return { ...old, tasks: old.tasks.filter((t) => !gone.has(t.id)) };
-			});
-			return { previous };
-		},
-		onError: (_err, id, context) => {
-			const previous = context?.previous;
-			if (!previous?.configured || !('tasks' in previous)) return;
-			const back = descendantIds(previous.tasks, id).add(id);
-			client.setQueryData<TasksResponse>(TASKS_KEY, (current) => {
-				if (!current?.configured || !('tasks' in current)) return previous;
-				const known = new Set(current.sections.map((s) => s.id));
-				return {
-					...current,
-					sections: [...current.sections, ...previous.sections.filter((s) => !known.has(s.id))],
-					tasks: restoreRows(current.tasks, previous.tasks, back)
-				};
-			});
-		},
-		onSettled: () => {
-			// Only the last pending completion refetches, so an early one can't resurrect the others.
-			if (client.isMutating() === 1) void client.invalidateQueries({ queryKey: TASKS_KEY });
-		}
 	}));
 }
 
@@ -116,11 +68,10 @@ export function createAddMutation() {
 		},
 		onSuccess: async (row) => {
 			await client.cancelQueries({ queryKey: TASKS_KEY });
-			client.setQueryData<TasksResponse>(TASKS_KEY, (old) =>
-				old?.configured && 'tasks' in old
-					? { ...old, tasks: insertAdded(old.tasks, row, old.sections) }
-					: old
-			);
+			client.setQueryData<TasksResponse>(TASKS_KEY, (old) => {
+				const list = taskList(old);
+				return list ? { ...list, tasks: insertAdded(list.tasks, row, list.sections) } : old;
+			});
 			void client.invalidateQueries({ queryKey: TASKS_KEY });
 		},
 		onError: (err) => {

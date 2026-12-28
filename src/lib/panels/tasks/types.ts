@@ -31,7 +31,14 @@ export type TaskRow = {
 export type TasksResponse =
 	| { configured: false }
 	| { configured: true; problem: 'token-rejected' | 'project-missing' }
-	| { configured: true; sections: SectionRef[]; tasks: TaskRow[] };
+	| TaskList;
+
+/** The Tasks project's Sections and open Tasks, in the order the Todoist app shows them. */
+export type TaskList = { configured: true; sections: SectionRef[]; tasks: TaskRow[] };
+
+/** The list in a response; undefined when there is none, or the Panel isn't set up. */
+export const taskList = (data: TasksResponse | undefined): TaskList | undefined =>
+	data?.configured && 'tasks' in data ? data : undefined;
 
 /** The longest title an Add accepts. Todoist silently cuts a longer one to this length. */
 export const ADD_TITLE_MAX = 2048;
