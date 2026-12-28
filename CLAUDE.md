@@ -15,8 +15,8 @@ This is a household Dashboard for one wall-mounted iPad (the Kiosk). It runs lan
 Client-only Panels such as Clock are only a component. A Panel that shows fetched data is three pieces (ADR-0002):
 
 1. `src/routes/api/<panel>/+server.ts`: fetches upstream, reads secrets via `src/env.ts`, keeps an in-memory TTL cache and returns JSON.
-2. A `@tanstack/svelte-query` query with its own `refetchInterval`.
-3. A component that renders the loading, data and Stale states. Stale means an error while earlier `data` exists, and the last good data stays visible.
+2. A `@tanstack/svelte-query` query with its own `refetchInterval`, whose `queryFn` calls `fetchPanel` (`src/lib/panels/fetchPanel.ts`).
+3. A component that wraps its data in `src/lib/panels/PanelFrame.svelte`. The frame decides the Panel's state (loading, not set up, Unavailable, data or Stale) and draws all of them except the data, so a Panel never works out Stale or pads for the indicator itself. Put `data-clears-indicator` on the element whose content must sit below the indicator.
 
 Secrets stay in server code. Add every new env var to `src/env.ts` and `.env.example`, since production reads them from the `dashboard-env` Kubernetes Secret. `pnpm build` validates env vars, so also give every required (non-optional) env var a placeholder value in the build-stage `RUN ... pnpm build` step of the `Dockerfile`, or the image build fails. Writes use `createMutation` with an optimistic update and rollback, except Add, which keeps its sheet open until Todoist confirms and then puts the returned Task into the cache.
 

@@ -182,28 +182,22 @@ describe('Weather Panel', () => {
 			expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
 		});
 
-		// Pin the clock to a single-digit hour (local time) so the result doesn't depend on
-		// when the suite runs. Only Date is faked, so TanStack Query and waitFor still tick.
-		for (const { locale, asOf } of [
-			{ locale: 'en-US', asOf: 'as of 9:05 AM' },
-			{ locale: 'en-GB', asOf: 'as of 9:05' }
-		]) {
-			it(`formats the "as of" time for ${locale}`, async () => {
-				vi.useFakeTimers({ toFake: ['Date'] });
-				vi.setSystemTime(new Date(2026, 10, 28, 9, 5));
-				try {
-					const { client, container } = await loaded(locale);
+		it('formats "as of" in the Panel\'s locale', async () => {
+			// Only Date is faked, so TanStack Query and waitFor still tick.
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(new Date(2026, 10, 28, 21, 5));
+			try {
+				const { client, container } = await loaded('en-GB');
 
-					fetchMock.mockReturnValue(failure());
-					await refetch(client);
+				fetchMock.mockReturnValue(failure());
+				await refetch(client);
 
-					await vi.waitFor(() => expect(stale(container)).not.toBeNull());
-					expect(stale(container)!.textContent.replace(/\s+/g, ' ').trim()).toBe(asOf);
-				} finally {
-					vi.useRealTimers();
-				}
-			});
-		}
+				await vi.waitFor(() => expect(stale(container)).not.toBeNull());
+				expect(stale(container)!.textContent.trim()).toBe('as of 21:05');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 
 		it('shifts the top block below the indicator only while Stale', async () => {
 			const { client, container } = await loaded();
@@ -220,27 +214,6 @@ describe('Weather Panel', () => {
 			await refetch(client);
 			await vi.waitFor(() => expect(stale(container)).toBeNull());
 			expect(row.getBoundingClientRect().top).toBe(normalTop);
-		});
-
-		it('shows only the icon, with no caption or error text, when the first fetch fails', async () => {
-			const screen = await renderPanel(failure());
-
-			await vi.waitFor(() => expect(stale(screen.container)).not.toBeNull());
-			expect(stale(screen.container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
-			expect(screen.container.textContent?.trim()).toBe('');
-		});
-
-		it('removes the indicator when a later refetch succeeds', async () => {
-			const { client, container } = await loaded();
-			fetchMock.mockReturnValue(failure());
-			await refetch(client);
-			await vi.waitFor(() => expect(stale(container)).not.toBeNull());
-
-			fetchMock.mockReturnValue(ok(body({ temp: 64 })));
-			await refetch(client);
-
-			await expect.element(text('64°')).toBeVisible();
-			expect(stale(container)).toBeNull();
 		});
 	});
 });

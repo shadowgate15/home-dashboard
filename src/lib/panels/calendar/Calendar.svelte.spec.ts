@@ -496,42 +496,9 @@ describe('Calendar Panel Stale', () => {
 		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
 		await expect.element(page.getByText('Dentist')).toBeVisible();
 		expect(asOfText(container)).toBe('as of 8:05 AM');
-	});
-
-	it('shows only the icon for a stale Calendar that never loaded', async () => {
-		const { screen } = renderPanel(
-			configured([info('0', 'Fresh', '#112233'), staleInfo('1')], [dentist]),
-			opts
+		expect(container.querySelector('h2')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			stale(container)!.getBoundingClientRect().bottom
 		);
-		const container = (await screen).container;
-
-		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
-		expect(asOfText(container)).toBe('');
-		expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
-	});
-
-	it('shows only the Stale icon on a quiet surface when the first fetch fails', async () => {
-		const { screen } = renderPanel(failure(), opts);
-		const container = (await screen).container;
-
-		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
-		expect(stale(container)!.querySelector('svg.lucide-refresh-cw-off')).not.toBeNull();
-		expect(container.textContent?.trim()).toBe('');
-	});
-
-	it('drops the indicator once the Calendars succeed again', async () => {
-		const { client, screen } = renderPanel(
-			configured([staleInfo('0', '2026-11-29T14:05:00.000Z')], [dentist]),
-			opts
-		);
-		const container = (await screen).container;
-		await vi.waitFor(() => expect(stale(container)).not.toBeNull());
-
-		fetchMock.mockReturnValue(configured([info('0', 'Family', '#112233')], [dentist]));
-		await refetch(client);
-
-		await vi.waitFor(() => expect(stale(container)).toBeNull());
-		await expect.element(page.getByText('Dentist')).toBeVisible();
 	});
 });
 

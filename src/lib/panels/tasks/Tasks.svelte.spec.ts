@@ -239,6 +239,33 @@ describe('Tasks Panel', () => {
 		const c = (await screen).container;
 		const scroller = c.querySelector('[data-scroll]') as HTMLElement;
 		expect(scroller.contains(c.querySelector('[data-testid=stale-indicator]'))).toBe(false);
+		expect(scroller.querySelector('li')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			c.querySelector('[data-testid=stale-indicator]')!.getBoundingClientRect().bottom
+		);
+	});
+
+	it('is Unavailable when the first fetch fails, then shows the list once a fetch succeeds', async () => {
+		const { client, screen } = renderPanel(Promise.resolve(new Response('x', { status: 502 })));
+		const addButton = page.getByRole('button', { name: 'Add Task', exact: true });
+
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+		expect((await screen).container.textContent.trim()).toBe('');
+		await expect.element(addButton).not.toBeInTheDocument();
+
+		// The indicator stays up while the next fetch is in flight.
+		let respond!: (res: Response) => void;
+		fetchMock.mockReturnValue(new Promise((resolve) => (respond = resolve)));
+		const refetched = client.invalidateQueries({ queryKey: ['tasks'] });
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(page.getByTestId('stale-indicator')).toBeVisible();
+
+		respond(Response.json(tasksBody(2)));
+		await refetched;
+
+		await expect.element(page.getByText('Task number 0')).toBeVisible();
+		await expect.element(addButton).toBeVisible();
+		await expect.element(page.getByTestId('stale-indicator')).not.toBeInTheDocument();
 	});
 
 	it('shows a muted "All done" above a check glyph when there are no open Tasks', async () => {
