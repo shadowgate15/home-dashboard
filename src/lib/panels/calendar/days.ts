@@ -1,4 +1,4 @@
-import { DAY_MS } from './constants';
+import { DAY_MS, dayToIsoDate, isoDateToDay, localDay, localIsoDate } from '#lib/iso-date.ts';
 import type { AllDayEvent, CalendarEvent, TimedEvent } from './types';
 
 export type Chip = {
@@ -13,20 +13,13 @@ export type Row = {
 };
 export type Day = { key: string; heading: string; chips: Chip[]; rows: Row[] };
 
-/** The local calendar date (`YYYY-MM-DD`) of an instant in a time zone. */
-function localDate(date: Date, timeZone?: string): string {
-	return new Intl.DateTimeFormat('en-CA', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	}).format(date);
+/** "Day n/m" for day `day` of an all-day event covering more than one day. */
+function dayOfEvent(event: AllDayEvent, day: number): string | undefined {
+	const start = isoDateToDay(event.start);
+	const end = isoDateToDay(event.end);
+	if (start === undefined || end === undefined || end - start <= 1) return undefined;
+	return `Day ${day - start + 1}/${end - start}`;
 }
-
-const dayNumber = (date: string) => {
-	const [y, m, d] = date.split('-').map(Number);
-	return Date.UTC(y, m - 1, d) / DAY_MS;
-};
 
 /**
  * Today, Tomorrow and the day after, by the Kiosk's local date. Each has the all-day events
@@ -38,44 +31,40 @@ export function groupByDay(
 	locale?: string,
 	timeZone?: string
 ): Day[] {
-	// Noon UTC of the local date, so adding whole days never lands on a DST edge.
-	const [y, m, d] = localDate(now, timeZone).split('-').map(Number);
-	const noon = Date.UTC(y, m - 1, d, 12);
+	const today = localDay(now, timeZone);
 	// Fixed "Sun 29 Nov" order, whatever order the locale would put the parts in.
 	const part = (options: Intl.DateTimeFormatOptions) =>
 		new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options });
 	const weekday = part({ weekday: 'short' });
 	const dayOfMonth = part({ day: 'numeric' });
 	const month = part({ month: 'short' });
-	const label = (at: Date) => `${weekday.format(at)} ${dayOfMonth.format(at)} ${month.format(at)}`;
+	const dateLabel = (at: Date) =>
+		`${weekday.format(at)} ${dayOfMonth.format(at)} ${month.format(at)}`;
 
 	return [0, 1, 2].map((offset) => {
-		const at = new Date(noon + offset * DAY_MS);
-		const key = at.toISOString().slice(0, 10);
+		const dayNumber = today + offset;
+		const at = new Date(dayNumber * DAY_MS);
+		const key = dayToIsoDate(dayNumber);
 		return {
 			key,
 			heading:
 				offset === 0
-					? `Today · ${label(at)}`
+					? `Today · ${dateLabel(at)}`
 					: offset === 1
-						? `Tomorrow · ${label(at)}`
-						: label(at),
+						? `Tomorrow · ${dateLabel(at)}`
+						: dateLabel(at),
 			chips: events.flatMap((e): Chip[] => {
 				if (!e.allDay || e.start > key || e.end <= key) return [];
-				const total = dayNumber(e.end) - dayNumber(e.start);
-				return [
-					total > 1
-						? { event: e, label: `Day ${dayNumber(key) - dayNumber(e.start) + 1}/${total}` }
-						: { event: e }
-				];
+				const label = dayOfEvent(e, dayNumber);
+				return [{ event: e, ...(label && { label }) }];
 			}),
 			rows: events
 				.flatMap((e): Row[] => {
 					if (e.allDay) return [];
-					const first = localDate(new Date(e.start), timeZone);
+					const first = localIsoDate(new Date(e.start), timeZone);
 					// The end is exclusive, so an event ending at midnight doesn't reach the next day.
 					const lastInstant = Math.max(Date.parse(e.start), Date.parse(e.end) - 1);
-					const last = localDate(new Date(lastInstant), timeZone);
+					const last = localIsoDate(new Date(lastInstant), timeZone);
 					return first <= key && key <= last ? [{ event: e, continued: first < key }] : [];
 				})
 				.sort((a, b) => a.event.start.localeCompare(b.event.start))

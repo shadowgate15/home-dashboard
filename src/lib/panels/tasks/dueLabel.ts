@@ -1,39 +1,22 @@
+import { DAY_MS, isoDateToDay, localDay, localIsoDate } from '#lib/iso-date.ts';
 import type { TaskDue } from './types';
-
-const DAY_MS = 86_400_000;
-
-const dayNumber = (date: string) => {
-	const [y, m, d] = date.split('-').map(Number);
-	return Date.UTC(y, m - 1, d) / DAY_MS;
-};
-
-/** The local calendar date (`YYYY-MM-DD`) of an instant in a time zone. */
-const localDate = (now: Date, timeZone?: string) =>
-	new Intl.DateTimeFormat('en-CA', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	}).format(now);
 
 export type DueLabel = { text: string; overdue: boolean };
 
 /** A fixed-timezone due's date and time as seen in `timeZone`; a floating due as it is. */
 function localDue(due: TaskDue, timeZone?: string): TaskDue {
 	if (!due.instant) return due;
+	const at = new Date(due.instant);
 	const parts = new Intl.DateTimeFormat('en-CA', {
 		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
 		hour: '2-digit',
 		minute: '2-digit',
 		hourCycle: 'h23'
-	}).formatToParts(new Date(due.instant));
+	}).formatToParts(at);
 	const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
 	return {
 		...due,
-		date: `${get('year')}-${get('month')}-${get('day')}`,
+		date: localIsoDate(at, timeZone),
 		time: `${get('hour')}:${get('minute')}`
 	};
 }
@@ -46,8 +29,11 @@ export function dueLabel(
 	timeZone?: string
 ): DueLabel {
 	const due = localDue(taskDue, timeZone);
-	const diff = dayNumber(due.date) - dayNumber(localDate(now, timeZone));
-	const at = new Date(dayNumber(due.date) * DAY_MS);
+	const dueDay = isoDateToDay(due.date);
+	// Not a real date, so it can't be compared or formatted: show it as it is.
+	if (dueDay === undefined) return { text: due.date, overdue: false };
+	const diff = dueDay - localDay(now, timeZone);
+	const at = new Date(dueDay * DAY_MS);
 	const format = (options: Intl.DateTimeFormatOptions) =>
 		new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options }).format(at);
 
