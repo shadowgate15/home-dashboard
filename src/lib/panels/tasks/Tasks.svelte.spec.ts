@@ -321,6 +321,13 @@ describe('Tasks Panel', () => {
 			await expect.element(page.getByText(label, { exact: true })).toBeVisible();
 		});
 
+		it('shows an impossible due date as it is, and still lists the Task', async () => {
+			renderPanel(one(due('2026-02-30')), PIN);
+
+			await expect.element(page.getByText('2026-02-30', { exact: true })).toBeVisible();
+			await expect.element(page.getByText('Water plants')).toBeVisible();
+		});
+
 		// Noon on Mon 2026-11-30 in Chicago (UTC−6).
 		const CHICAGO = {
 			now: new Date('2026-11-30T18:00:00Z'),

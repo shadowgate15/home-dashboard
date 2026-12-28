@@ -1,5 +1,5 @@
 import ICAL from 'ical.js';
-import { DAY_MS } from '#lib/panels/calendar/constants.ts';
+import { DAY_MS, dayToIsoDate } from '#lib/iso-date.ts';
 import type { CalendarEvent } from '#lib/panels/calendar/types.ts';
 
 /** Lower-cased email of a `mailto:` address or bare email; undefined for anything else. */
@@ -14,13 +14,14 @@ const isDeclinedBy = (item: ICAL.Event, owner: ReadonlySet<string>) =>
 		return a.getParameter('partstat') === 'DECLINED' && !!email && owner.has(email);
 	});
 
+/** The UTC date `days` after that of `at`. */
 const dayOffset = (at: Date, days: number) =>
-	new Date(at.getTime() + days * DAY_MS).toISOString().slice(0, 10);
+	dayToIsoDate(Math.floor(at.getTime() / DAY_MS) + days);
 
 export type Window = { start: Date; end: Date };
 
 // A moved occurrence is yielded at its original RECURRENCE-ID, so iterate a little past the window.
-const MOVE_SLACK_MS = 14 * 24 * 60 * 60 * 1000;
+const MOVE_SLACK_MS = 14 * DAY_MS;
 // Only a guard against a runaway iterator: the loop is bounded by time. A daily event from 100k
 // occurrences back is ~270 years old.
 const MAX_OCCURRENCES = 100_000;

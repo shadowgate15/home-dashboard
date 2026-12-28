@@ -5,7 +5,8 @@ import { icloudAccount, type IcloudAccount } from '#lib/server/calendar/account.
 import { CALENDAR_ALLOWLIST, type AllowlistEntry } from '#lib/server/calendar/allowlist.ts';
 import { emailOf, parseEvents } from '#lib/server/calendar/parse.ts';
 import { cached, cachedWithLastGood } from '#lib/server/ttl-cache.ts';
-import { DAY_MS, FALLBACK_COLOR } from '#lib/panels/calendar/constants.ts';
+import { DAY_MS } from '#lib/iso-date.ts';
+import { FALLBACK_COLOR } from '#lib/panels/calendar/constants.ts';
 import type { CalendarEvent, CalendarInfo, CalendarResponse } from '#lib/panels/calendar/types.ts';
 import type { RequestHandler } from './$types';
 
