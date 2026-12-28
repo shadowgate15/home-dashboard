@@ -14,7 +14,7 @@ export type Row = {
 export type Day = { key: string; heading: string; chips: Chip[]; rows: Row[] };
 
 /** "Day n/m" for day `day` of an all-day event covering more than one day. */
-function dayOfEvent(event: AllDayEvent, day: number): string | undefined {
+function dayOfEventLabel(event: AllDayEvent, day: number): string | undefined {
 	const start = isoDateToDay(event.start);
 	const end = isoDateToDay(event.end);
 	if (start === undefined || end === undefined || end - start <= 1) return undefined;
@@ -55,7 +55,7 @@ export function groupByDay(
 						: dateLabel(at),
 			chips: events.flatMap((e): Chip[] => {
 				if (!e.allDay || e.start > key || e.end <= key) return [];
-				const label = dayOfEvent(e, dayNumber);
+				const label = dayOfEventLabel(e, dayNumber);
 				return [{ event: e, ...(label && { label }) }];
 			}),
 			rows: events
